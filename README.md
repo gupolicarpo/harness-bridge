@@ -4,6 +4,12 @@
 
 Harness Bridge launches the official clients on demand and uses your existing sign-ins and account quotas. You can keep Codex Desktop, Claude Code terminals, and the Antigravity App closed. No model API keys are required.
 
+## Live demo
+
+One message asks for a name and tagline for an accessible UI library. Codex, Claude Code, and Gemini each reply in the same room, using signed-in accounts without API keys.
+
+![Live Harness Bridge recording showing one English prompt and separate replies from Claude Code, Codex, and Gemini in the same room](docs/harness-bridge-demo.gif)
+
 ## What you can do
 
 - **Run a shared room.** Choose who answers each message and select the model and reasoning effort available to each agent. Enable a reply round when you want the agents to comment on one another's answers.
