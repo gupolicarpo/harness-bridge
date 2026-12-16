@@ -26,6 +26,6 @@ O segundo comando baixa o modelo uma vez. Depois disso, a transcrição é local
 
 O histórico da sala, as preferências e os anexos ficam em `%LOCALAPPDATA%\HarnessBridge`. As sessões nativas ficam sob controle de cada harness.
 
-A sala é do Harness Bridge. A aba **Recursos do projeto** usa o [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp) para tarefas, mensagens e estado compartilhado nas pastas que têm Concord local.
+A sala é do Harness Bridge. A aba **Recursos do projeto** usa o [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp) para tarefas, mensagens e estado compartilhado. Para usar essa aba, instale o Git, selecione uma pasta que seja um repositório Git e clique em **Preparar pasta**.
 
 O Harness Bridge usa a licença [MIT](LICENSE). O Concord MCP é um projeto independente da Concord AI, também sob MIT. Seu aviso está em [LICENSE-CONCORD](LICENSE-CONCORD). Os avisos das fontes estão em [app/Fonts](app/Fonts).
