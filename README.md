@@ -8,7 +8,7 @@ O app usa o Codex CLI e o Claude Code instalados no Windows com as contas já co
 
 1. Instale o Node.js 22.12 ou mais recente.
 2. Instale o [Codex CLI](https://developers.openai.com/codex/cli) via npm e o [Claude Code](https://code.claude.com/docs/en/setup) com o instalador nativo. Abra ambos e entre nas suas contas. Os comandos `codex.cmd` e `claude.exe` precisam estar no PATH.
-3. Na pasta deste repositório, rode `npm ci`.
+3. Na pasta deste repositório, rode `npm ci --ignore-scripts`. O SQLite usado pelo Concord já vem compilado para Windows.
 4. Abra **Abrir Harness Bridge.cmd**. Na primeira abertura, ele compila o launcher com o .NET Framework do Windows. Depois, você também pode abrir **app/Harness Bridge.exe**.
 
 ## Áudio e anexos
