@@ -1,0 +1,7 @@
+/node_modules/
+/app/*.exe
+__pycache__/
+.venv/
+.env
+.env.*
+/.concord/

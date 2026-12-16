@@ -1,0 +1,1381 @@
+﻿param([string] $TestMessage, [string] $Preview, [string] $TestWorkspace, [switch] $TestProjectMode, [switch] $TestCatalog, [string] $TestClaudeModel, [string] $TestCodexModel, [string] $TestClaudeEffort, [string] $TestCodexEffort, [string] $ReloadId)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$node = (Get-Command node.exe).Source
+$runner = Join-Path $PSScriptRoot 'Concord Room.mjs'
+$directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'HarnessBridge\room-runtime'
+$demoRoot = Join-Path (Split-Path $directory) 'demo'
+[IO.Directory]::CreateDirectory($directory) | Out-Null
+[IO.Directory]::CreateDirectory($demoRoot) | Out-Null
+$projectPreference = Join-Path $directory 'projeto-selecionado.txt'
+$reloadFile = if ($ReloadId -match '^[a-f0-9]{32}$') { Join-Path $directory "reload-$ReloadId.json" }
+$reloadData = if ($reloadFile -and [IO.File]::Exists($reloadFile)) {
+    ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($reloadFile, [Text.Encoding]::UTF8))
+}
+$workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace).Path }
+    elseif ($reloadData.workspace -and [IO.Directory]::Exists($reloadData.workspace)) { $reloadData.workspace }
+    elseif (!$TestMessage -and !$Preview -and [IO.File]::Exists($projectPreference)) {
+        $lastFolder = [IO.File]::ReadAllText($projectPreference).Trim()
+        if ([IO.Directory]::Exists($lastFolder)) { $lastFolder } else { $demoRoot }
+    } else { $demoRoot }
+
+[xml] $markup = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Harness Bridge" Width="1400" Height="900" MinWidth="750" MinHeight="530"
+        WindowStartupLocation="Manual" Background="#111319" Foreground="#E1E2EA"
+        FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="#C3C6D4"/>
+      <Setter Property="Padding" Value="12,4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="TabItem">
+          <Border x:Name="HeaderSurface" Background="Transparent" Padding="{TemplateBinding Padding}"
+                  BorderBrush="Transparent" CornerRadius="6" BorderThickness="1" Margin="0">
+            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HeaderSurface" Property="Background" Value="#282A30"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="HeaderSurface" Property="Background" Value="#282A30"/>
+              <Setter Property="Foreground" Value="#F2F5FF"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="HeaderSurface" Property="BorderBrush" Value="#F2F5FF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#E1E2EA"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="Option" Padding="9,5" Background="Transparent"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Option" Property="Background" Value="#283B57"/></Trigger>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#384E70"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#E1E2EA"/>
+      <Setter Property="Background" Value="#1D1F26"/><Setter Property="BorderBrush" Value="#424752"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="MinHeight" Value="25"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6"/>
+            <ToggleButton Focusable="False" ClickMode="Press"
+                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                <Border Background="Transparent">
+                  <Path Data="M0,0 L4,4 L8,0" Stroke="#BBCBE4" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                </Border>
+              </ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter x:Name="Value" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                              Margin="8,0,25,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Background="Transparent" BorderThickness="0"
+                     Foreground="#E1E2EA" CaretBrush="#E1E2EA" Margin="5,0,24,0" VerticalContentAlignment="Center"/>
+            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+              <Border MinWidth="{Binding ActualWidth, ElementName=Field}" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="5" Padding="3">
+                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsEditable" Value="True">
+              <Setter TargetName="Value" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#AEC6FF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".65"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ModelPicker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+      <Setter Property="Padding" Value="9,4"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="IsEditable" Value="True"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="ToolTip" Value="Escolha um modelo ou digite seu identificador exato."/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#002E6B"/><Setter Property="Background" Value="#AEC6FF"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontWeight" Value="Medium"/><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="16,4"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="Button">
+          <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=8, TargetNullValue=8}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".85"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".45"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#FFFFFF"/><Setter TargetName="Surface" Property="BorderThickness" Value="1"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#1D1F26"/><Setter Property="Foreground" Value="#E1E2EA"/>
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,6"/>
+      <Setter Property="BorderBrush" Value="#424752"/><Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+      <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style x:Key="AgentToggle" TargetType="CheckBox">
+      <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="CheckBox">
+          <Border x:Name="Pill" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="14" Padding="9,3">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{TemplateBinding Foreground}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="False">
+              <Setter TargetName="Dot" Property="Fill" Value="#8D909E"/>
+              <Setter Property="Foreground" Value="#C3C6D4"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#33353B"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="#AEC6FF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ProjectPermission" TargetType="CheckBox">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+            <Border x:Name="Box" Width="15" Height="15" CornerRadius="4" Background="#282A30" BorderBrush="#8D909E"
+                    BorderThickness="1" Margin="0,0,7,0" VerticalAlignment="Center">
+              <Path x:Name="Tick" Data="M0,3 L3,6 L8,0" Stroke="#002E6B" StrokeThickness="1.5"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="#AEC6FF"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#AEC6FF"/>
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="ScrollBar">
+          <Track x:Name="PART_Track" IsDirectionReversed="True">
+            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+              <Border Background="#424752" CornerRadius="4" Margin="1,0"/>
+            </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          </Track>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="8"/><Setter Property="MinHeight" Value="8"/>
+          <Setter Property="Template">
+            <Setter.Value><ControlTemplate TargetType="ScrollBar">
+              <Track x:Name="PART_Track">
+                <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+                  <Border Background="#424752" CornerRadius="4" Margin="0,1"/>
+                </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              </Track>
+            </ControlTemplate></Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="TreeViewItem">
+      <Setter Property="Foreground" Value="#C3CDDD"/>
+      <Setter Property="IsExpanded" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="TreeViewItem">
+          <StackPanel>
+            <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="4,6,8,6" Margin="0,1">
+              <DockPanel>
+                <ToggleButton x:Name="Expander" DockPanel.Dock="Left" Width="16" Focusable="False" ClickMode="Press"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                  <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent">
+                      <Path x:Name="Arrow" Data="M0,0 L4,4 L0,8" Stroke="#9DA1B0" StrokeThickness="1.5"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M0,0 L4,4 L8,0"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter ContentSource="Header" Margin="4,0,0,0" VerticalAlignment="Center"/>
+              </DockPanel>
+            </Border>
+            <ItemsPresenter x:Name="ItemsHost" Margin="16,0,0,0"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="False"><Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed"/></Trigger>
+            <Trigger Property="HasItems" Value="False"><Setter TargetName="Expander" Property="Visibility" Value="Hidden"/></Trigger>
+            <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#282A30"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="#282A30"/>
+              <Setter Property="Foreground" Value="#F2F5FF"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid x:Name="RoomShell" Background="#111319">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Border x:Name="SessionSidebar" Grid.Column="0" Width="264" Background="#191B22" BorderBrush="#424752" BorderThickness="0,0,1,0">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="14,16,14,9">
+            <StackPanel Orientation="Horizontal" Margin="1,3,0,6">
+              <Ellipse Width="10" Height="10" Fill="#AEC6FF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Text="Harness Bridge" FontFamily="{DynamicResource HeadingFont}" FontSize="16"/>
+            </StackPanel>
+            <UniformGrid Columns="2" Margin="0,7,0,0">
+              <Button x:Name="NewSession" Content="+ Sessão" Style="{StaticResource SecondaryButton}" Padding="8,6" Margin="0,0,4,0"
+                      ToolTip="Cria uma sessão nova, com histórico próprio."/>
+              <Button x:Name="NewSubSession" Content="+ Subsessão" Style="{StaticResource SecondaryButton}" Padding="2,6" Margin="4,0,0,0"
+                      ToolTip="Cria uma subsessão dentro da sessão selecionada."/>
+            </UniformGrid>
+            <DockPanel Margin="6,18,0,5">
+              <Button x:Name="ChooseRoomFolder" DockPanel.Dock="Right" Content="Abrir pasta" Style="{StaticResource SecondaryButton}"
+                      Padding="4,2" BorderThickness="0" Background="Transparent" Foreground="#AEC6FF"
+                      ToolTip="Abrir outra pasta e retomar as conversas dela"/>
+              <TextBlock Text="PROJETO" VerticalAlignment="Center" Foreground="#C3C6D4" FontSize="11" FontWeight="SemiBold"/>
+            </DockPanel>
+            <Border Background="#1D1F26" CornerRadius="6" Padding="8,5">
+              <TextBlock x:Name="RoomFolderPath" Foreground="#E1E2EA" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+            </Border>
+          </StackPanel>
+          <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="14,9">
+            <DockPanel>
+              <Button x:Name="ReloadApp" DockPanel.Dock="Right" Content="↻" Style="{StaticResource IconButton}"
+                      AutomationProperties.Name="Recarregar app" ToolTip="Recarregar app mantendo o rascunho"/>
+              <TextBlock Text="{Binding Text, ElementName=RoomFolderPath}" FontFamily="{DynamicResource MonoFont}"
+                         Foreground="#C3C6D4" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+          </Border>
+          <TreeView x:Name="SessionTree" Background="Transparent" BorderThickness="0" Padding="10,2,10,10"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Sessões desta pasta"/>
+        </DockPanel>
+      </Border>
+    <Grid x:Name="ChatColumn" Grid.Column="1">
+        <DockPanel Margin="0,6,0,0" Visibility="Collapsed">
+          <Button x:Name="NewConversation" DockPanel.Dock="Right" Content="Nova conversa" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+          <TextBlock DockPanel.Dock="Left" Text="Conversa" Foreground="#C3C6D4" VerticalAlignment="Center" Margin="0,0,8,0"/>
+          <ComboBox x:Name="ConversationPicker" VerticalAlignment="Center" AutomationProperties.Name="Conversa desta pasta"/>
+        </DockPanel>
+      <TabControl x:Name="Sections" Background="#111319" Foreground="#E1E2EA" BorderThickness="0" Padding="0">
+        <TabControl.Template>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel KeyboardNavigation.TabNavigation="Local">
+              <Border DockPanel.Dock="Top" BorderBrush="#424752" BorderThickness="0,0,0,1" Padding="20,0" Height="56">
+                <DockPanel VerticalAlignment="Center">
+                  <Button x:Name="ToggleSessions" DockPanel.Dock="Left" Content="◧" Style="{StaticResource IconButton}" Margin="0,0,12,0"
+                          AutomationProperties.Name="Alternar sessões" ToolTip="Ocultar sessões"/>
+                  <Button x:Name="MinimizeRoom" DockPanel.Dock="Right" Content="−" Style="{StaticResource IconButton}"
+                          AutomationProperties.Name="Minimizar janela" ToolTip="Minimizar janela"/>
+                  <Button x:Name="MoveRoomToPrimary" DockPanel.Dock="Right" Content="▣" Style="{StaticResource IconButton}"
+                          AutomationProperties.Name="Mover para a tela principal" ToolTip="Mover para a tela principal"/>
+                  <Button x:Name="ToggleContext" DockPanel.Dock="Right" Content="◨  Fontes" Margin="8,0,0,0"
+                          Style="{StaticResource SecondaryButton}" ToolTip="Mostrar fontes e contexto"/>
+                  <Button x:Name="NewProject" DockPanel.Dock="Right" Content="+ Novo projeto" Margin="8,0,0,0"
+                          Style="{StaticResource SecondaryButton}" ToolTip="Escolher uma pasta para começar um projeto"/>
+                  <Border x:Name="ProjectBadge" DockPanel.Dock="Right" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1"
+                          CornerRadius="6" Padding="8,6" Margin="8,0,0,0" MaxWidth="154" VerticalAlignment="Center">
+                    <TextBlock x:Name="ProjectBadgeText" TextTrimming="CharacterEllipsis" FontSize="12"
+                               FontFamily="{DynamicResource MonoFont}" Foreground="#C3C6D4"/>
+                  </Border>
+                  <Border DockPanel.Dock="Right" Background="#191B22" BorderBrush="#424752" BorderThickness="1"
+                          CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                    <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
+                  </Border>
+                  <TextBlock x:Name="RoomTitle" Text="Sala de conversa" FontFamily="{DynamicResource HeadingFont}" FontSize="16"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                </DockPanel>
+              </Border>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            </DockPanel>
+          </ControlTemplate>
+        </TabControl.Template>
+        <TabItem Header="Sala de conversa" x:Name="RoomTab">
+          <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Grid.Row="0" Margin="24,20,16,4">
+      <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+        <TextBlock Text="A sala está vazia" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+        <TextBlock Text="Marque quem deve responder e escreva uma mensagem abaixo."
+                   Foreground="#9DA1B0" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0"/>
+      </StackPanel>
+      <ScrollViewer x:Name="Timeline" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="768">
+        <ItemsControl x:Name="Messages">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid Margin="0,0,8,18">
+                <Border x:Name="MessageBubble" Padding="8,5" CornerRadius="12">
+                  <StackPanel>
+                    <DockPanel>
+                  <StackPanel x:Name="AgentByline" Orientation="Horizontal">
+                    <Ellipse Width="8" Height="8" Fill="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding Label}" Foreground="{Binding Color}" FontWeight="Medium" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Time}" Foreground="#C3C6D4" FontFamily="{DynamicResource MonoFont}" FontSize="11"
+                               Margin="9,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                    </DockPanel>
+                    <TextBox x:Name="MessageText" Text="{Binding Content, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True" BorderThickness="0"
+                             Padding="0" Background="Transparent" Foreground="#E1E2EA" Margin="0,8,0,0" FontSize="14"/>
+                    <TextBlock x:Name="MessageFiles" Text="{Binding Files}" TextWrapping="Wrap" Foreground="#B4CBF8" FontSize="12" Margin="0,7,0,0"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Role}" Value="user">
+                  <Setter TargetName="MessageBubble" Property="Background" Value="#282A30"/>
+                  <Setter TargetName="MessageBubble" Property="HorizontalAlignment" Value="Right"/>
+                  <Setter TargetName="MessageBubble" Property="MinWidth" Value="160"/>
+                  <Setter TargetName="MessageBubble" Property="MaxWidth" Value="520"/>
+                  <Setter TargetName="MessageBubble" Property="Padding" Value="14,10"/>
+                  <Setter TargetName="AgentByline" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Content}" Value=""><Setter TargetName="MessageText" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <DataTrigger Binding="{Binding Files}" Value=""><Setter TargetName="MessageFiles" Property="Visibility" Value="Collapsed"/></DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border x:Name="ProjectReviewCard" Visibility="Collapsed" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1"
+                CornerRadius="12" Margin="0,3,8,12">
+          <StackPanel>
+            <DockPanel Margin="12,7">
+              <Button x:Name="ReviewCardButton" DockPanel.Dock="Right" Content="Ver alterações" Style="{StaticResource SecondaryButton}" Padding="9,4"/>
+              <TextBlock x:Name="ReviewCardTitle" FontFamily="{DynamicResource HeadingFont}" FontSize="14" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ItemsControl x:Name="ReviewCardFiles">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="12,6">
+                  <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource MonoFont}" FontSize="12"/>
+                </Border>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+    <Border Grid.Row="1" Padding="24,8,24,16">
+      <StackPanel MaxWidth="768">
+        <UniformGrid x:Name="AgentActivity" Rows="1" Visibility="Collapsed" Margin="0,0,0,8">
+          <Border x:Name="ClaudeActivity" Background="#1E1B28" BorderBrush="#332B43" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,4,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock x:Name="ClaudeElapsed" DockPanel.Dock="Right" Foreground="#AEB8CA" FontSize="12" Margin="6,0,0,0"/>
+                <TextBlock Text="Claude Code" Foreground="#E8B4F1" FontSize="12" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="ClaudeActivityText" Foreground="#D7DDE8" FontSize="12" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.LiveSetting="Polite" Margin="0,2,0,5"/>
+              <ProgressBar Height="3" IsIndeterminate="True" Foreground="#E8B4F1" Background="#332B43" BorderThickness="0"
+                           AutomationProperties.Name="Claude Code em andamento"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="CodexActivity" Background="#1A2030" BorderBrush="#2D3B4D" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="4,0,0,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock x:Name="CodexElapsed" DockPanel.Dock="Right" Foreground="#AEB8CA" FontSize="12" Margin="6,0,0,0"/>
+                <TextBlock Text="Codex" Foreground="#ACC6FF" FontSize="12" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="CodexActivityText" Foreground="#D7DDE8" FontSize="12" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.LiveSetting="Polite" Margin="0,2,0,5"/>
+              <ProgressBar Height="3" IsIndeterminate="True" Foreground="#ACC6FF" Background="#2D3B4D" BorderThickness="0"
+                           AutomationProperties.Name="Codex em andamento"/>
+            </StackPanel>
+          </Border>
+        </UniformGrid>
+        <Border x:Name="ComposerFrame" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="16" Padding="12">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <UniformGrid x:Name="AgentPickers" Columns="2" MaxWidth="548" HorizontalAlignment="Left">
+          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,0" Padding="1,0">
+          <DockPanel>
+            <CheckBox x:Name="ClaudeActive" Content="Claude Code" IsChecked="True" Foreground="#E8B4F1"
+                      Style="{StaticResource AgentToggle}" VerticalAlignment="Center" Margin="0,0,5,0"
+                      ToolTip="Incluir Claude Code no próximo envio" AutomationProperties.Name="Incluir Claude Code"/>
+              <ComboBox x:Name="ClaudeEffort" DockPanel.Dock="Right" Width="79" Margin="5,0,0,0" ToolTip="Nível de esforço" SelectedValuePath="Tag"
+                        Background="Transparent" BorderThickness="0"
+                        AutomationProperties.Name="Nível de esforço do Claude Code"/>
+
+              <ComboBox x:Name="Claude" Style="{StaticResource ModelPicker}" SelectedIndex="0" AutomationProperties.Name="Modelo do Claude Code">
+                <ComboBoxItem Content="Sonnet" Tag="sonnet"/><ComboBoxItem Content="Haiku" Tag="haiku"/><ComboBoxItem Content="Opus" Tag="opus"/>
+              </ComboBox>
+          </DockPanel>
+          </Border>
+          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="5,0,0,0" Padding="1,0">
+          <DockPanel>
+            <CheckBox x:Name="CodexActive" Content="Codex" IsChecked="True" Foreground="#ACC6FF"
+                      Style="{StaticResource AgentToggle}" VerticalAlignment="Center" Margin="0,0,5,0"
+                      ToolTip="Incluir Codex no próximo envio" AutomationProperties.Name="Incluir Codex"/>
+              <ComboBox x:Name="CodexEffort" DockPanel.Dock="Right" Width="79" Margin="5,0,0,0" ToolTip="Nível de esforço" SelectedValuePath="Tag"
+                        Background="Transparent" BorderThickness="0"
+                        AutomationProperties.Name="Nível de esforço do Codex"/>
+
+              <ComboBox x:Name="Codex" Style="{StaticResource ModelPicker}" SelectedIndex="0" AutomationProperties.Name="Modelo do Codex">
+                <ComboBoxItem Content="6.1 Terra" Tag="gpt-6.1-terra"/><ComboBoxItem Content="6 Luna" Tag="gpt-6-luna"/>
+              </ComboBox>
+          </DockPanel>
+          </Border>
+        </UniformGrid>
+            <WrapPanel x:Name="DraftFiles" Grid.Column="1" MaxWidth="184" Margin="5,0,0,0" Visibility="Collapsed"/>
+            </Grid>
+            <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,4,0,0" Margin="0,5,0,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                  <Button x:Name="AttachFile" Content="+  _Anexar" Style="{StaticResource SecondaryButton}" Height="32" Padding="0" Margin="0,0,12,0"
+                          Background="Transparent" BorderThickness="0" AutomationProperties.Name="Anexar arquivo"
+                          ToolTip="Até 4 arquivos de 25 MB cada. O áudio de até 5 minutos é transcrito aqui. PDFs de até 20 páginas são lidos como texto e até 4 imagens de páginas."/>
+                  <CheckBox x:Name="ProjectMode" Content="Trabalhar na pasta" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
+                            Height="32" Margin="0,0,12,0" ToolTip="Abre a pasta selecionada para os agentes com as permissões escolhidas ao lado."/>
+                  <CheckBox x:Name="NativeTools" Content="Ferramentas nativas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
+                            Height="32" Margin="0,0,12,0" ToolTip="Usa a configuração do Claude Code e do Codex. Os dois podem pedir autorização para trabalhar na pasta."/>
+                  <StackPanel Orientation="Horizontal" Height="32" Margin="0,0,12,0">
+                    <CheckBox x:Name="ReadReplies" Content="Ler respostas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
+                              Height="32" Margin="0,0,12,0" ToolTip="Lê em voz alta as próximas respostas com as vozes locais do Windows."/>
+                    <CheckBox x:Name="FollowUp" Content="Incluir réplicas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
+                              Height="32" ToolTip="Só para este envio. Cada agente recebe mais uma chamada para comentar a resposta do outro."/>
+                  </StackPanel>
+                </WrapPanel>
+                  <StackPanel Orientation="Horizontal" Height="32">
+                    <TextBlock Text="Permissões" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="PermissionProfile" Width="140" VerticalAlignment="Center" SelectedIndex="0" SelectedValuePath="Tag"
+                              AutomationProperties.Name="Permissões dos agentes"
+                              ToolTip="Aplica a mesma opção aos participantes marcados quando o modo de projeto estiver ligado.">
+                      <ComboBoxItem Tag="harness" Content="Do próprio harness"/>
+                      <ComboBoxItem Tag="default" Content="Padrão da sala"/>
+                      <ComboBoxItem Tag="read-only" Content="Somente leitura"/>
+                      <ComboBoxItem Tag="review" Content="Pedir aprovação"/>
+                      <ComboBoxItem Tag="workspace" Content="Editar na pasta"/>
+                    </ComboBox>
+                  </StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                <Button x:Name="VoiceInput" Style="{StaticResource IconButton}" VerticalAlignment="Center" Margin="0,0,4,0"
+                        AutomationProperties.Name="Microfone" ToolTip="Gravar com o microfone">
+                  <Viewbox Width="19" Height="19">
+                    <Canvas Width="24" Height="24">
+                      <Path x:Name="MicIcon" Data="M12,2 A3,3 0 0 1 15,5 L15,10 A3,3 0 0 1 9,10 L9,5 A3,3 0 0 1 12,2 Z M5,10 A7,7 0 0 0 19,10 M12,17 L12,22 M8,22 L16,22"
+                            StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                            Stroke="{Binding Foreground, ElementName=VoiceInput}"/>
+                      <Rectangle x:Name="StopRecordingIcon" Width="12" Height="12" Canvas.Left="6" Canvas.Top="6"
+                                 RadiusX="2" RadiusY="2" Fill="#FFBAB6" Visibility="Collapsed"/>
+                    </Canvas>
+                  </Viewbox>
+                </Button>
+              <Button x:Name="Send" Width="36" Height="36" Padding="0"
+                      VerticalAlignment="Center" AutomationProperties.Name="Enviar" ToolTip="Enviar">
+                <Button.Tag><CornerRadius>20</CornerRadius></Button.Tag>
+                <Viewbox Width="19" Height="19">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M12,19 L12,5 M5,12 L12,5 L19,12" StrokeThickness="2.2" StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" StrokeLineJoin="Round" Stroke="{Binding Foreground, ElementName=Send}"/>
+                  </Canvas>
+                </Viewbox>
+              </Button>
+              </StackPanel>
+            </Grid>
+            </Border>
+            <Grid>
+            <TextBox x:Name="Draft" MinHeight="48" MaxHeight="150" Background="Transparent" Foreground="#E1E2EA" CaretBrush="#E1E2EA"
+                     BorderThickness="0" Padding="8,7" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="12000"
+                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Mensagem para a sala"
+                     ToolTip="Ctrl+Enter para enviar"/>
+              <TextBlock Text="Escreva sua mensagem… (Ctrl+Enter para enviar)" Foreground="#C3C6D4" Margin="8,7,0,0"
+                         TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
+                <TextBlock.Style><Style TargetType="TextBlock">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=Draft}" Value="">
+                    <Setter Property="Visibility" Value="Visible"/>
+                  </DataTrigger></Style.Triggers>
+                </Style></TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </DockPanel>
+        </Border>
+        <TextBlock x:Name="StatusLine" Foreground="#9DA1B0" FontSize="12" TextWrapping="Wrap" Margin="3,7,3,0"/>
+      </StackPanel>
+    </Border>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Recursos do projeto" x:Name="WorkspaceTab"/>
+      </TabControl>
+    </Grid>
+      <Border x:Name="ContextSidebar" Grid.Column="2" Width="300" Visibility="Collapsed"
+              Background="#191B22" BorderBrush="#424752" BorderThickness="1,0,0,0">
+        <DockPanel>
+          <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="14,11">
+            <TextBlock x:Name="ContextParticipants" Foreground="#C3C6D4" FontSize="12"/>
+          </Border>
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="12,15,12,12">
+              <DockPanel Margin="4,0,0,17">
+                <Button x:Name="CloseContext" DockPanel.Dock="Right" Content="×" Style="{StaticResource IconButton}"
+                        AutomationProperties.Name="Fechar fontes e contexto"/>
+                <TextBlock Text="Fontes e contexto" FontFamily="{DynamicResource HeadingFont}" FontSize="14" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock Text="PASTA DO PROJETO" Foreground="#C3C6D4" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,7"/>
+              <Border Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="6" Padding="9">
+                <TextBlock Text="{Binding ToolTip, ElementName=RoomFolderPath}" FontFamily="{DynamicResource MonoFont}"
+                           TextWrapping="Wrap" Foreground="#E1E2EA" FontSize="12"/>
+              </Border>
+              <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
+                <StackPanel>
+                  <TextBlock Text="ANEXOS DA CONVERSA" Foreground="#C3C6D4" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,7"/>
+                  <ItemsControl x:Name="ContextFiles">
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                      <Border Background="#1D1F26" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
+                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource MonoFont}" FontSize="12"/>
+                      </Border>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock x:Name="ContextEmpty" Text="Nenhum anexo enviado." Foreground="#9DA1B0" FontSize="12" Margin="4,0,0,0"/>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
+                <StackPanel>
+                  <Button x:Name="ViewChanges" Content="Ver alterações" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"/>
+                  <Button x:Name="ConnectionDiagnostics" Content="Diagnóstico de conexão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                  <Button x:Name="CompactSession" Content="Compactar sessão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                          ToolTip="Compacta o contexto mais recente dos participantes marcados. Use /compact na sala. Limite automático: até 400 mil tokens."/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+  </Grid>
+</Window>
+'@
+$window = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($markup))
+$fontBase = [uri] ((Join-Path $PSScriptRoot 'Fonts') + '\')
+$window.FontFamily = [Windows.Media.FontFamily]::new($fontBase, './#Radio Canada Big')
+$window.Resources['HeadingFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Red Hat Text')
+$window.Resources['MonoFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Spline Sans Mono')
+foreach ($name in 'Claude','Codex','Empty','Timeline','Messages','Draft','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
+    'ChooseRoomFolder','ReloadApp','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
+    'SessionSidebar','SessionTree','NewSession','NewSubSession','RoomShell','ChatColumn','AgentPickers','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
+    'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession',
+    'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed','AttachFile','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
+    Set-Variable -Name $name -Value $window.FindName($name)
+}
+[void] $Sections.ApplyTemplate()
+foreach ($name in 'ToggleSessions','ToggleContext','RoomTitle','ProjectBadge','ProjectBadgeText','NewProject','MinimizeRoom','MoveRoomToPrimary') {
+    Set-Variable -Name $name -Value $Sections.Template.FindName($name, $Sections)
+}
+$roomView = $RoomTab.Content
+$state = @{ History = @(); Round = $null; Notice = ''; Revision = $null; Workspace = $workspaceRoot
+    HistoryPath = $null; Drafts = @{}; Catalog = $null; Models = @{}; Reload = $null; RestoreEfforts = $null
+    CatalogLoaded = $false; ConversationId = $null; ConversationBase = $null; LegacyModels = $null
+    Attachments = @(); AttachmentJob = $null; DiagnosticJob = $null; CompactJob = $null; LastDispatch = $null; ApprovalOpen = $false
+    Recording = $null; Speech = $null; SpeechVoices = @{} }
+$effortLabels = @{ none = 'Sem esforço'; minimal = 'Mínimo'; low = 'Baixo'; medium = 'Médio'; high = 'Alto'
+    xhigh = 'Muito alto'; max = 'Máximo'; ultra = 'Ultra' }
+$activityViews = @{
+    claude = @{ Panel = $ClaudeActivity; Text = $ClaudeActivityText; Elapsed = $ClaudeElapsed }
+    codex = @{ Panel = $CodexActivity; Text = $CodexActivityText; Elapsed = $CodexElapsed }
+}
+
+function Get-RoomHistoryPath([string] $Folder) {
+    if ($TestMessage -or $Preview) {
+        if ($TestWorkspace) { return (Join-Path $Folder '.concord-room-verification.json') }
+        return (Join-Path $directory 'verification-room.json')
+    }
+    if ($Folder -ieq $demoRoot) { return (Join-Path $directory 'sala.json') }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Folder.ToLowerInvariant())) }
+    finally { $sha.Dispose() }
+    $key = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    return (Join-Path $directory "sala-$key.json")
+}
+
+$state.HistoryPath = Get-RoomHistoryPath $state.Workspace
+
+function Load-History {
+    $historyPath = $state.HistoryPath
+    if (![IO.File]::Exists($historyPath)) { $state.History = @(); return }
+    $text = [IO.File]::ReadAllText($historyPath, [Text.Encoding]::UTF8)
+    if ($text -ceq $state.Revision) { return }
+    $state.History = @((ConvertFrom-Json -InputObject $text) | Where-Object { $_.role })
+    $state.Revision = $text
+}
+
+function Refresh-Room {
+    $colors = @{ user = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF' }
+    $rows = foreach ($message in $state.History) {
+        [pscustomobject] @{
+            Label = $message.label
+            Content = $message.content
+            Files = if ($message.attachments.Count) { 'Anexos · ' + ($message.attachments.name -join ' · ') } else { '' }
+            Time = ([DateTimeOffset] $message.time).LocalDateTime.ToString('dd/MM HH:mm')
+            Color = $colors[$message.role]
+            Role = $message.role
+        }
+    }
+    $Messages.ItemsSource = [object[]] @($rows | Where-Object { $_ })
+    $files = @($state.History | Select-Object -Last 60 | ForEach-Object { $_.attachments } |
+        Where-Object { $_.name } | ForEach-Object { $_.name } | Select-Object -Unique -Last 8)
+    $ContextFiles.ItemsSource = $files
+    $ContextEmpty.Visibility = if ($files.Count) { 'Collapsed' } else { 'Visible' }
+    $Empty.Visibility = if ($state.History.Count) { 'Collapsed' } else { 'Visible' }
+    $Timeline.UpdateLayout()
+    $Timeline.ScrollToEnd()
+}
+
+function Add-Message($Role, $Label, $Content, $Attachments = @()) {
+    $historyPath = $state.HistoryPath
+    $message = [pscustomobject] @{ role = $Role; label = $Label; content = $Content; time = [DateTimeOffset]::UtcNow.ToString('o') }
+    if ($Attachments.Count) { $message | Add-Member -NotePropertyName attachments -NotePropertyValue @($Attachments) }
+    $next = @($state.History) + @($message)
+    $json = ConvertTo-Json -InputObject $next -Depth 6
+    $tempPath = $historyPath + '.tmp'
+    [IO.File]::WriteAllText($tempPath, $json, [Text.UTF8Encoding]::new($false))
+    if ([IO.File]::Exists($historyPath)) { [IO.File]::Replace($tempPath, $historyPath, [NullString]::Value) }
+    else { [IO.File]::Move($tempPath, $historyPath) }
+    $state.History = $next
+    $state.Revision = $json
+    Refresh-Room
+}
+
+function Update-AgentActivity {
+    $round = $state.Round
+    $AgentActivity.Visibility = if ($round -and $round.Pending.Count) { 'Visible' } else { 'Collapsed' }
+    foreach ($agent in 'claude','codex') {
+        $view = $activityViews[$agent]
+        $pending = if ($round) { $round.Pending[$agent] }
+        $view.Panel.Visibility = if ($pending) { 'Visible' } else { 'Collapsed' }
+        if (!$pending) { continue }
+        $view.Text.Text = if ($round.Phase -eq 1) {
+            if ($round.PermissionProfile -eq 'read-only') { 'Consultando o projeto…' }
+            elseif ($round.ProjectMode -and ($round.NativeTools -or $round.Solo -or $agent -eq 'claude')) { 'Trabalhando no projeto…' }
+            elseif ($round.ProjectMode) { 'Analisando o projeto…' }
+            else { 'Preparando a resposta…' }
+        } elseif ($round.ProjectMode -and ($round.NativeTools -or $agent -eq 'codex')) {
+            'Respondendo ao colega e trabalhando no projeto…'
+        } else { 'Respondendo ao colega…' }
+        $elapsed = $pending.Clock.Elapsed
+        $view.Elapsed.Text = '{0:D2}:{1:D2}' -f [int] [Math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds
+    }
+}
+
+function Show-Status {
+    $idle = !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording
+    $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
+    $claudeOn = [bool] $ClaudeActive.IsChecked
+    $codexOn = [bool] $CodexActive.IsChecked
+    $both = $claudeOn -and $codexOn
+    $recipient = if ($claudeOn) { 'Claude Code' } elseif ($codexOn) { 'Codex' }
+    $ClaudeActive.IsEnabled = $CodexActive.IsEnabled = $idle
+    $Claude.IsEnabled = $modelsReady -and $claudeOn
+    $Codex.IsEnabled = $modelsReady -and $codexOn
+    $ProjectMode.IsEnabled = $idle
+    $PermissionProfile.IsEnabled = $idle
+    $NativeTools.Visibility = if ($PermissionProfile.SelectedValue -eq 'default') { 'Visible' } else { 'Collapsed' }
+    $NativeTools.IsEnabled = $idle -and [bool] $ProjectMode.IsChecked
+    $FollowUp.IsEnabled = $idle -and $both
+    $ClaudeEffort.IsEnabled = $Claude.IsEnabled -and $ClaudeEffort.Items.Count -gt 1
+    $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
+    $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
+    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob
+    $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
+    $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { 'Verificando conexão…' } else { 'Diagnóstico de conexão' }
+    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and [bool] $recipient
+    $ConversationPicker.IsEnabled = $NewConversation.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
+    $WorkspaceTab.IsEnabled = !$state.Reload
+    $Draft.IsReadOnly = [bool] $state.Reload
+    $RoomFolderPath.Text = Split-Path -Leaf $state.Workspace
+    if (!$RoomFolderPath.Text) { $RoomFolderPath.Text = $state.Workspace }
+    $RoomFolderPath.ToolTip = $state.Workspace
+    $ProjectBadgeText.Text = $RoomFolderPath.Text
+    $ProjectBadge.ToolTip = $state.Workspace
+    $RoomTitle.Text = if ($ConversationPicker.SelectedItem) { $ConversationPicker.SelectedItem.Content } else { 'Sala de conversa' }
+    $ContextParticipants.Text = if ($both) { '●  2 participantes selecionados' } elseif ($recipient) { "●  $recipient selecionado" } else { 'Nenhum participante selecionado' }
+    $Send.ToolTip = if ($both) { 'Enviar aos dois' }
+        elseif ($recipient) { "Enviar a $recipient" }
+        else { 'Enviar' }
+    [Windows.Automation.AutomationProperties]::SetName($Send, $Send.ToolTip)
+    $AttachFile.IsEnabled = $modelsReady -and $state.Attachments.Count -lt 4
+    $VoiceInput.IsEnabled = $modelsReady -or [bool] $state.Recording
+    $MicIcon.Visibility = if ($state.Recording) { 'Collapsed' } else { 'Visible' }
+    $StopRecordingIcon.Visibility = if ($state.Recording) { 'Visible' } else { 'Collapsed' }
+    $VoiceInput.ToolTip = if ($state.Recording) { 'Parar gravação' } else { 'Gravar com o microfone' }
+    [Windows.Automation.AutomationProperties]::SetName($VoiceInput, $VoiceInput.ToolTip)
+    $ReadReplies.IsEnabled = !$state.Recording
+    $DraftFiles.IsEnabled = $modelsReady
+    $Send.IsEnabled = $modelsReady -and $recipient -and ([bool] $Draft.Text.Trim() -or $state.Attachments.Count)
+    $StatusLine.Text = if ($state.Recording) { 'Gravando… Clique no quadrado para transcrever ou pressione Esc para descartar.' }
+        elseif ($state.AttachmentJob.VoicePath) { 'Transcrevendo neste computador…' }
+        elseif ($state.AttachmentJob) { 'Preparando os anexos neste computador…' }
+        elseif ($state.CompactJob) { 'Compactando o contexto dos participantes…' }
+        elseif ($state.Notice) { $state.Notice }
+        elseif ($state.RestoreEfforts -or $state.LegacyModels) { 'Restaurando os modelos e níveis de esforço…' }
+        elseif (!$idle) { 'As respostas aparecem conforme ficam prontas.' }
+        elseif (!$recipient) { 'Marque pelo menos um participante para enviar.' }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'harness') { 'Cada agente usa as permissões do próprio harness. Se ele pedir autorização, o pedido aparece aqui.' }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'read-only') { 'Os participantes podem consultar o projeto. Edições e escalonamentos ficam bloqueados.' }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'review') { 'Ferramentas nativas. Os pedidos de autorização aparecem na sala.' }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'workspace') { 'Ferramentas nativas com edição na pasta. Pedidos adicionais aparecem na sala.' }
+        elseif ($ProjectMode.IsChecked -and $NativeTools.IsChecked) { 'Ferramentas nativas habilitadas. Pedidos de autorização aparecem na sala.' }
+        elseif (!$both -and $ProjectMode.IsChecked) { "$recipient pode trabalhar nos arquivos nesta rodada." }
+        elseif (!$both) { "Só $recipient responde nesta rodada." }
+        elseif ($FollowUp.IsChecked) { 'Até 4 chamadas: uma resposta e uma réplica por agente.' }
+        elseif ($ProjectMode.IsChecked) { 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.' }
+        else { 'Uma chamada por agente. Os dois respondem em paralelo.' }
+    Update-AgentActivity
+}
+
+function Select-RoomWorkspaceFolder([bool] $New) {
+    $picker = [Windows.Forms.FolderBrowserDialog]::new()
+    try {
+        $picker.Description = if ($New) { 'Escolha ou crie uma pasta para o novo projeto.' }
+            else { 'Escolha a pasta do projeto que deseja abrir.' }
+        $parent = Split-Path -Parent $state.Workspace
+        $picker.SelectedPath = if ($New -and $parent) { $parent } else { $state.Workspace }
+        if ($picker.ShowDialog() -eq 'OK') { return $picker.SelectedPath }
+    } finally { $picker.Dispose() }
+}
+
+function Choose-RoomWorkspace([switch] $New) {
+    if ($state.Round -or $state.AttachmentJob -or $state.Reload -or $state.CompactJob -or $dashboardState.Job) { return }
+    try {
+        $selectedFolder = Select-RoomWorkspaceFolder ([bool] $New)
+        if (!$selectedFolder) { return }
+        $folder = (Resolve-Path -LiteralPath $selectedFolder).Path
+        if ($folder -ieq $state.Workspace) { return }
+        Save-ConversationPreferences
+        [IO.File]::WriteAllText($projectPreference, $folder, [Text.Encoding]::UTF8)
+        $state.Workspace = $folder
+        $ProjectReviewCard.Visibility = 'Collapsed'
+        Load-ConversationList
+        if ($New) { $Sections.SelectedItem = $RoomTab }
+        Reset-WorkspaceView $folder
+    } catch { $state.Notice = "Não foi possível abrir a pasta: $($_.Exception.Message)" }
+    Show-Status
+}
+
+function Start-RoomCall($Request) {
+    $payload = ConvertTo-Json -InputObject $Request -Depth 7 -Compress
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $node
+    $start.Arguments = '"' + $runner + '"'
+    $start.WorkingDirectory = $directory
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardInput = $true
+    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $process = [Diagnostics.Process]::Start($start)
+    $streaming = $Request.projectMode -and $Request.nativeTools
+    $output = if ($streaming) { $process.StandardOutput.ReadLineAsync() } else { $process.StandardOutput.ReadToEndAsync() }
+    $call = @{ Process = $process; Output = $output; Streaming = $streaming }
+    $bytes = [Text.Encoding]::UTF8.GetBytes($payload + [Environment]::NewLine)
+    try {
+        $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $process.StandardInput.BaseStream.Flush()
+    } finally { if (!$streaming) { $process.StandardInput.Close() } }
+    return $call
+}
+
+function Refresh-Attachments {
+    $DraftFiles.Children.Clear()
+    $DraftFiles.Visibility = if ($state.Attachments.Count) { 'Visible' } else { 'Collapsed' }
+    foreach ($attachment in $state.Attachments) {
+        $chip = [Windows.Controls.Button]::new()
+        $chip.Style = $window.FindResource('SecondaryButton')
+        $label = [Windows.Controls.TextBlock]::new()
+        $label.Text = "$($attachment.name)  ×"
+        $label.TextTrimming = 'CharacterEllipsis'
+        $label.MaxWidth = 145
+        $label.FontFamily = $window.Resources['MonoFont']
+        $chip.Content = $label
+        $chip.Margin = '0,0,4,3'
+        $chip.Padding = '8,4'
+        $chip.Tag = $attachment.id
+        $chip.ToolTip = "Remover $($attachment.name)"
+        [Windows.Automation.AutomationProperties]::SetName($chip, $chip.ToolTip)
+        $chip.Add_Click({
+            $state.Attachments = @($state.Attachments | Where-Object id -ne $this.Tag)
+            $state.Notice = ''
+            Save-AttachmentDraft
+        })
+        [void] $DraftFiles.Children.Add($chip)
+    }
+}
+
+function Save-AttachmentDraft {
+    try { Save-ConversationPreferences }
+    catch { $state.Notice = "Não foi possível salvar o rascunho. $($_.Exception.Message)" }
+    Refresh-Attachments
+    Show-Status
+}
+
+function Receive-Attachments {
+    $job = $state.AttachmentJob
+    if (!$job -or !$job.Process.HasExited -or !$job.Output.IsCompleted) { return }
+    $state.AttachmentJob = $null
+    try {
+        $result = ConvertFrom-Json -InputObject $job.Output.Result
+        if ($result.error) { throw $result.error }
+        if ($job.VoicePath) {
+            if (!$result.text) { throw 'A gravação não tem fala que possa ser transcrita.' }
+            $Draft.Text = ($Draft.Text.TrimEnd() + ' ' + $result.text).TrimStart()
+            $Draft.CaretIndex = $Draft.Text.Length
+            [void] $Draft.Focus()
+            Save-ConversationPreferences
+            $state.Notice = 'Transcrição no rascunho. Revise e envie quando quiser.'
+        } else {
+            if (!$result.attachments) { throw 'A preparação terminou sem anexos.' }
+            $state.Attachments = @($state.Attachments) + @($result.attachments)
+            $state.Notice = 'Anexos prontos para enviar.'
+            Save-AttachmentDraft
+        }
+    } catch { $state.Notice = $_.Exception.Message }
+    finally {
+        $job.Process.Dispose()
+        if ($job.VoicePath) { [IO.File]::Delete($job.VoicePath) }
+        Show-Status
+    }
+}
+
+function Get-ModelId($Picker) {
+    $value = $Picker.Text.Trim()
+    foreach ($item in $Picker.Items) {
+        if ($item.Content -eq $value) { return [string] $item.Tag }
+    }
+    return $value
+}
+
+function Start-AppReload {
+    if (!$ReloadApp.IsEnabled -or $dashboardState.Job) { return }
+    Save-ConversationPreferences
+    $state.Drafts[$state.Workspace] = $Draft.Text
+    $preferences = @{
+        workspace = $state.Workspace; conversationId = $state.ConversationId; projectMode = [bool] $ProjectMode.IsChecked
+        nativeTools = [bool] $NativeTools.IsChecked; drafts = $state.Drafts
+        claudeModel = Get-ModelId $Claude; codexModel = Get-ModelId $Codex
+        claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue
+    }
+    $id = [Guid]::NewGuid().ToString('N')
+    $file = Join-Path $directory "reload-$id.json"
+    try {
+        [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $preferences -Depth 4), [Text.UTF8Encoding]::new($false))
+        $arguments = '-NoProfile -STA -WindowStyle Hidden -File "' + $PSCommandPath + '" -ReloadId ' + $id
+        $process = Start-Process powershell.exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        $state.Reload = @{ Process = $process; File = $file; Clock = [Diagnostics.Stopwatch]::StartNew() }
+        $state.Notice = 'Recarregando o app…'
+    } catch {
+        [IO.File]::Delete($file)
+        $state.Notice = "Não foi possível recarregar o app. $($_.Exception.Message)"
+    }
+    Show-Status
+}
+
+function Complete-AppReload {
+    $reload = $state.Reload
+    if (!$reload) { return }
+    if (!$reload.Process.HasExited -and ![IO.File]::Exists($reload.File)) {
+        $reload.Process.Dispose()
+        $state.Reload = $null
+        $window.Close()
+        return
+    }
+    if (!$reload.Process.HasExited -and $reload.Clock.Elapsed.TotalSeconds -lt 20) { return }
+    if (!$reload.Process.HasExited) { $reload.Process.Kill() }
+    $reload.Process.Dispose()
+    [IO.File]::Delete($reload.File)
+    $state.Reload = $null
+    $state.Notice = 'A nova janela não abriu. Seu rascunho continua aqui.'
+    Show-Status
+}
+
+function Update-EffortPicker($Agent, $ModelPicker, $EffortPicker) {
+    $modelId = Get-ModelId $ModelPicker
+    $model = $state.Models[$Agent] | Where-Object { $_.id -eq $modelId -or $_.resolvedId -eq $modelId } | Select-Object -First 1
+    $levels = @($model.efforts | Where-Object { $_ } | Select-Object -Unique)
+    if ($EffortPicker.Items.Count -and $EffortPicker.Tag -eq ($levels -join ',')) { return }
+    $previous = $EffortPicker.SelectedValue
+    $EffortPicker.Tag = $levels -join ','
+    $EffortPicker.Items.Clear()
+    $defaultItem = [Windows.Controls.ComboBoxItem]::new()
+    $defaultItem.Content = 'Padrão'
+    $null = $EffortPicker.Items.Add($defaultItem)
+    foreach ($level in $levels) {
+        $item = [Windows.Controls.ComboBoxItem]::new()
+        $item.Content = if ($effortLabels.ContainsKey($level)) { $effortLabels[$level] } else { $level }
+        $item.Tag = $level
+        $null = $EffortPicker.Items.Add($item)
+    }
+    if ($previous -and $levels -contains $previous) { $EffortPicker.SelectedValue = $previous }
+    else { $EffortPicker.SelectedIndex = 0 }
+    $EffortPicker.ToolTip = if ($levels.Count) { 'Padrão usa o esforço escolhido pela ferramenta para este modelo.' }
+        else { 'O catálogo não informou níveis para este modelo. A ferramenta decide o esforço.' }
+    Show-Status
+}
+
+$modelText = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ComboBox]::TextProperty, [Windows.Controls.ComboBox])
+$modelText.AddValueChanged($Claude, [EventHandler] {
+    Update-EffortPicker 'claude' $Claude $ClaudeEffort
+})
+$modelText.AddValueChanged($Codex, [EventHandler] {
+    Update-EffortPicker 'codex' $Codex $CodexEffort
+})
+Update-EffortPicker 'claude' $Claude $ClaudeEffort
+Update-EffortPicker 'codex' $Codex $CodexEffort
+
+function Receive-ModelCatalog {
+    $call = $state.Catalog
+    if (!$call -or !$call.Process.HasExited -or !$call.Output.IsCompleted -or $state.Round) { return }
+    $state.Catalog = $null
+    try { $catalog = (ConvertFrom-Json -InputObject $call.Output.Result).catalog }
+    catch { $catalog = $null }
+    finally { $call.Process.Dispose() }
+    $state.Models.claude = $catalog.claude.models
+    $state.Models.codex = $catalog.codex.models
+    foreach ($pair in @(@{ Picker = $Claude; Result = $catalog.claude }, @{ Picker = $Codex; Result = $catalog.codex })) {
+        $picker = $pair.Picker
+        $models = $pair.Result.models
+        if (!$models) {
+            $picker.ToolTip = 'Catálogo indisponível. Você pode digitar o identificador do modelo ou reabrir o app para tentar de novo.'
+            continue
+        }
+        $previousId = Get-ModelId $picker
+        $picker.Items.Clear()
+        $seen = @{}
+        foreach ($model in $models) {
+            if ($seen.ContainsKey($model.id)) { continue }
+            $item = [Windows.Controls.ComboBoxItem]::new()
+            $item.Content = [string] $model.name
+            $item.Tag = [string] $model.id
+            $item.ToolTip = if ($model.id -match '^(claude-)?fable(?:-|$)') {
+                "$($model.id) · Pode consumir créditos extras da assinatura, dependendo do plano."
+            } else { [string] $model.id }
+            $null = $picker.Items.Add($item)
+            $seen[$model.id] = $item
+        }
+        if ($seen.ContainsKey($previousId)) { $picker.SelectedItem = $seen[$previousId] }
+        else { $picker.Text = $previousId }
+    }
+    Update-EffortPicker 'claude' $Claude $ClaudeEffort
+    Update-EffortPicker 'codex' $Codex $CodexEffort
+    $state.CatalogLoaded = $true
+    Restore-ConversationModels
+    Show-Status
+}
+
+function Start-ConversationPhase {
+    $round = $state.Round
+    $transcript = @($state.History | Select-Object -Last 60 | ForEach-Object {
+        $_ | Select-Object role,label,content,attachments
+    })
+    foreach ($agent in $round.Agents) {
+        try {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            # A rodada solo do Codex no projeto usa a mesma sessão da passagem com edição.
+            $sessionPhase = if ($round.Solo -and $round.ProjectMode -and $agent -eq 'codex') { 2 } else { $round.Phase }
+            $key = @($agent, $sessionPhase, $round.ProjectMode, $round[$agent].Model, $round[$agent].Effort) -join '|'
+            if ($round.NativeTools) { $key += '|native' }
+            if ($round.PermissionProfile -ne 'default') { $key += "|$($round.PermissionProfile)" }
+            $saved = $round.Sessions[$key]
+            $recent = if ($saved.id -and $saved.through -le $state.History.Count) {
+                @(for ($index = $saved.through; $index -lt $state.History.Count; $index++) {
+                    if ($index -ne $saved.replyIndex) { $state.History[$index] | Select-Object role,label,content,attachments }
+                })
+            }
+            $call = Start-RoomCall @{ agent = $agent; model = $round[$agent].Model
+                directory = $directory; transcript = $transcript; workspace = $round.Workspace
+                projectMode = $round.ProjectMode; nativeTools = $round.NativeTools; permissionProfile = $round.PermissionProfile
+                round = $round.Id; phase = $round.Phase; solo = $round.Solo; effort = $round[$agent].Effort
+                remember = [bool] $round.SessionPath; session = $saved.id; recent = @($recent) }
+            $call.Clock = $clock
+            $call.SessionKey = $key
+            $call.Through = $state.History.Count
+            $call.Trace = [pscustomobject] @{
+                Label = $round[$agent].Label; Phase = $round.Phase; Outcome = 'Em andamento'; Attempts = $null
+                NativeTools = $round.NativeTools; PermissionProfile = $round.PermissionLabel; Inventory = $null
+            }
+            $round.Dispatch.Add($call.Trace)
+            $round.Pending[$agent] = $call
+        } catch { $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)") }
+    }
+    Show-Status
+    $Timeline.ScrollToEnd()
+}
+
+function Finish-Round {
+    $round = $state.Round
+    $state.Round = $null
+    $state.LastDispatch = @{ Entries = $round.Dispatch.ToArray() }
+    $round.Lock.Dispose()
+    $state.Notice = if ($round.Errors.Count) { $round.Errors -join ' · ' }
+        elseif (!$round.Solo) { 'Os dois agentes responderam.' }
+        elseif ($round.Agents[0] -eq 'claude') { 'Claude Code respondeu.' }
+        else { 'Codex respondeu.' }
+    if ($round.ProjectMode) {
+        Update-ConcordReviewCard
+        if (Test-ProjectToolsVisible) { Start-WorkspaceAction snapshot $null Snapshot -Quiet }
+    }
+    Show-Status
+}
+
+function Receive-Participants {
+    $round = $state.Round
+    if (!$round -or $state.ApprovalOpen) { return }
+    foreach ($agent in @($round.Pending.Keys)) {
+        $item = $round.Pending[$agent]
+        try {
+            if ($item.Streaming) {
+                Read-NativeRoomCall $item $round[$agent].Label
+                if ($item.Output -or !$item.Process.HasExited) { continue }
+                $result = $item.Result
+            } else {
+                if (!$item.Process.HasExited -or !$item.Output.IsCompleted) { continue }
+                $result = ConvertFrom-Json -InputObject $item.Output.Result
+            }
+            $round.Pending.Remove($agent)
+            $item.Trace.Attempts = $result.attempts
+            $item.Trace.Inventory = $result.inventory
+            if ($result.error) { throw $result.error }
+            if (!$result.reply) { throw 'O agente encerrou sem responder.' }
+            Add-Message $agent $round[$agent].Label $result.reply
+            Read-RoomReply $agent $result.reply
+            $item.Trace.Outcome = 'Resposta exibida'
+            if ($round.SessionPath -and $result.session) {
+                $round.Sessions[$item.SessionKey] = @{ id = $result.session; through = $item.Through; replyIndex = $state.History.Count - 1 }
+                Write-ConversationFile $round.SessionPath (ConvertTo-Json $round.Sessions -Depth 4 -Compress)
+            }
+        } catch {
+            $round.Pending.Remove($agent)
+            if ($item.Trace.Outcome -eq 'Em andamento') { $item.Trace.Outcome = 'Falhou' }
+            $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)")
+        } finally {
+            if (!$round.Pending.ContainsKey($agent)) {
+                if ($item.Streaming) { $item.Process.StandardInput.Close() }
+                $item.Process.Dispose()
+            }
+        }
+    }
+    if ($round.Pending.Count) {
+        Update-AgentActivity
+        return
+    }
+    if ($round.FollowUp -and $round.Phase -eq 1 -and !$round.Errors.Count) {
+        $round.Phase = 2
+        Start-ConversationPhase
+        if ($round.Pending.Count) { return }
+    }
+    Finish-Round
+}
+
+function Test-ProjectToolsVisible {
+    return $Sections.SelectedItem -eq $WorkspaceTab
+}
+
+$Sections.Add_SelectionChanged({
+    if ($_.Source -eq $Sections -and (Test-ProjectToolsVisible) -and !$dashboardState.Data) {
+        Start-WorkspaceAction snapshot $null Snapshot
+    }
+})
+
+$Draft.Add_TextChanged({ Show-Status })
+$Draft.Add_GotKeyboardFocus({ $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#AEC6FF') })
+$Draft.Add_LostKeyboardFocus({ $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#424752') })
+$Draft.Add_PreviewKeyDown({
+    if ($_.Key -eq 'Return' -and ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control)) {
+        $_.Handled = $true
+        if ($Send.IsEnabled) { $Send.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent)) }
+    }
+})
+$ChooseRoomFolder.Add_Click({ Choose-RoomWorkspace })
+$NewProject.Add_Click({ Choose-RoomWorkspace -New })
+$MinimizeRoom.Add_Click({ $window.WindowState = 'Minimized' })
+$MoveRoomToPrimary.Add_Click({ & explorer.exe (Join-Path $PSScriptRoot 'Harness Bridge.exe') })
+$ReloadApp.Add_Click({ Start-AppReload })
+function Set-ConcordContextVisible([bool] $Show) {
+    $ContextSidebar.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
+    $ToggleContext.ToolTip = if ($Show) { 'Ocultar fontes e contexto' } else { 'Mostrar fontes e contexto' }
+}
+$ToggleContext.Add_Click({
+    $show = $ContextSidebar.Visibility -ne 'Visible'
+    $state.ContextPreference = $show
+    if ($show -and $RoomShell.ActualWidth -gt 0 -and $RoomShell.ActualWidth -lt 1050) { Set-ConcordSessionsVisible $false }
+    Set-ConcordContextVisible $show
+})
+$CloseContext.Add_Click({ $state.ContextPreference = $false; Set-ConcordContextVisible $false })
+$ViewChanges.Add_Click({ Show-ConcordChanges $state.Workspace })
+$ConnectionDiagnostics.Add_Click({ Start-ConnectionDiagnostics })
+$CompactSession.Add_Click({ [void] (Start-SessionCompaction) })
+$ReviewCardButton.Add_Click({ Show-ConcordChanges $state.Workspace })
+$AttachFile.Add_Click({
+    if (!$AttachFile.IsEnabled) { return }
+    $picker = [Microsoft.Win32.OpenFileDialog]::new()
+    $picker.Title = 'Anexar arquivos à conversa'
+    $picker.Multiselect = $true
+    $picker.InitialDirectory = $state.Workspace
+    $picker.Filter = 'Arquivos aceitos|*.txt;*.md;*.csv;*.tsv;*.json;*.log;*.xml;*.yaml;*.yml;*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.tif;*.tiff;*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.aac;*.opus'
+    if (!$picker.ShowDialog($window)) { return }
+    $state.Notice = ''
+    try {
+        if ($picker.FileNames.Length + $state.Attachments.Count -gt 4) { throw 'Você pode anexar até 4 arquivos por mensagem.' }
+        $state.AttachmentJob = Start-RoomCall @{ action = 'attach'; directory = $directory; files = @($picker.FileNames) }
+    } catch { $state.Notice = $_.Exception.Message }
+    Show-Status
+})
+foreach ($toggle in $ClaudeActive, $CodexActive, $ProjectMode, $NativeTools, $FollowUp) {
+    $toggle.Add_Checked({ $state.Notice = ''; Show-Status })
+    $toggle.Add_Unchecked({ $state.Notice = ''; Show-Status })
+}
+$PermissionProfile.Add_SelectionChanged({ $state.Notice = ''; Show-Status })
+function Open-RoomOperationLock {
+    $path = if ($state.ConversationBase) { $state.ConversationBase + '.json.lock' } else { $state.HistoryPath + '.lock' }
+    return [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
+}
+$Send.Add_Click({
+    if (!$Send.IsEnabled) { return }
+    if ($Draft.Text.Trim() -match '^/compact(?:\s+session)?$') {
+        if (Start-SessionCompaction) { $Draft.Clear() }
+        return
+    }
+    $agents = @(
+        if ($ClaudeActive.IsChecked) { 'claude' }
+        if ($CodexActive.IsChecked) { 'codex' }
+    )
+    Update-EffortPicker 'claude' $Claude $ClaudeEffort
+    Update-EffortPicker 'codex' $Codex $CodexEffort
+    try {
+        $lock = Open-RoomOperationLock
+    } catch {
+        $state.Notice = 'Outra janela está usando esta sala. Aguarde a resposta.'
+        Show-Status
+        return
+    }
+    $sessionPath = if ($state.ConversationId) { (Get-ConversationStem $state.ConversationId) + '.sessions.json' }
+    $permission = if ($ProjectMode.IsChecked) { [string] $PermissionProfile.SelectedValue } else { 'default' }
+    $state.Round = @{
+        Lock = $lock
+        Id = [Guid]::NewGuid().ToString('N').Substring(0,12)
+        Workspace = $state.Workspace
+        ProjectMode = [bool] $ProjectMode.IsChecked
+        NativeTools = [bool] $ProjectMode.IsChecked -and ($permission -in 'harness','review','workspace' -or
+            ($permission -eq 'default' -and [bool] $NativeTools.IsChecked))
+        PermissionProfile = $permission
+        PermissionLabel = if ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { 'Modo conversa' }
+        Agents = $agents
+        Solo = $agents.Count -eq 1
+        FollowUp = $agents.Count -eq 2 -and [bool] $FollowUp.IsChecked
+        Phase = 1
+        Pending = @{}
+        Sessions = @{}
+        SessionPath = $sessionPath
+        Errors = [Collections.Generic.List[string]]::new()
+        Dispatch = [Collections.Generic.List[object]]::new()
+        claude = @{ Label = "Claude Code · $($Claude.Text)"; Model = (Get-ModelId $Claude); Effort = $ClaudeEffort.SelectedValue }
+        codex = @{ Label = "Codex · $($Codex.Text)"; Model = (Get-ModelId $Codex); Effort = $CodexEffort.SelectedValue }
+    }
+    $state.Notice = ''
+    foreach ($agent in 'claude','codex') {
+        $participant = $state.Round[$agent]
+        if ($effortLabels.ContainsKey([string] $participant.Effort)) {
+            $participant.Label += " · Esforço $($effortLabels[$participant.Effort].ToLowerInvariant())"
+        }
+    }
+    try {
+        Load-History
+        if ($state.Round.SessionPath) {
+            $sessions = Read-ConversationPreferences $state.Round.SessionPath
+            if ($sessions) {
+                foreach ($entry in $sessions.PSObject.Properties) { $state.Round.Sessions[$entry.Name] = $entry.Value }
+            }
+        }
+        Add-Message 'user' 'Você' $Draft.Text.Trim() $state.Attachments
+        $FollowUp.IsChecked = $false
+        $state.Attachments = @()
+        Refresh-Attachments
+        $Draft.Clear()
+        Save-ConversationPreferences
+        Start-ConversationPhase
+    } catch {
+        $state.Round.Errors.Add($_.Exception.Message)
+    }
+    if (!$state.Round.Pending.Count) { Finish-Round }
+    Show-Status
+})
+
+Load-History
+Refresh-Room
+Show-Status
+. (Join-Path $PSScriptRoot 'Concord Workspace.ps1')
+. (Join-Path $PSScriptRoot 'Concord Conversations.ps1')
+. (Join-Path $PSScriptRoot 'Concord Changes.ps1')
+. (Join-Path $PSScriptRoot 'Concord Diagnostics.ps1')
+. (Join-Path $PSScriptRoot 'Concord Approvals.ps1')
+. (Join-Path $PSScriptRoot 'Concord Compact.ps1')
+. (Join-Path $PSScriptRoot 'Concord Voice.ps1')
+$Sections.SelectedItem = $RoomTab
+if (!$TestMessage -and !$Preview -and !$TestCatalog) { Load-ConversationList $reloadData.conversationId }
+if ($reloadData) {
+    foreach ($entry in $reloadData.drafts.PSObject.Properties) { $state.Drafts[$entry.Name] = [string] $entry.Value }
+    $Draft.Text = [string] $state.Drafts[$state.Workspace]
+    $ProjectMode.IsChecked = $state.Workspace -eq $reloadData.workspace -and [bool] $reloadData.projectMode
+    $NativeTools.IsChecked = [bool] $ProjectMode.IsChecked -and [bool] $reloadData.nativeTools
+    foreach ($pair in @(@{ Picker = $Claude; Model = $reloadData.claudeModel },
+                        @{ Picker = $Codex; Model = $reloadData.codexModel })) {
+        $item = $pair.Picker.Items | Where-Object Tag -eq $pair.Model | Select-Object -First 1
+        if ($item) { $pair.Picker.SelectedItem = $item }
+        else { $pair.Picker.Text = [string] $pair.Model }
+    }
+    if ($reloadData.claudeEffort -or $reloadData.codexEffort) {
+        $state.RestoreEfforts = @{ claude = $reloadData.claudeEffort; codex = $reloadData.codexEffort }
+    }
+    Show-Status
+}
+if ($TestCatalog) {
+    $state.Catalog = Start-RoomCall @{ action = 'models'; directory = $directory }
+    while ($state.Catalog) { Start-Sleep -Milliseconds 150; Receive-ModelCatalog }
+    $Claude.Items | Select-Object Content, Tag
+    $Codex.Items | Select-Object Content, Tag
+}
+if ($TestMessage -or $TestClaudeModel -or $TestCodexModel -or $TestClaudeEffort -or $TestCodexEffort) {
+    $Claude.SelectedIndex = 1
+    $Codex.SelectedIndex = 1
+    if ($TestClaudeModel) { $Claude.SelectedItem = $Claude.Items | Where-Object Tag -eq $TestClaudeModel | Select-Object -First 1 }
+    if ($TestCodexModel) { $Codex.SelectedItem = $Codex.Items | Where-Object Tag -eq $TestCodexModel | Select-Object -First 1 }
+    if ($TestClaudeEffort) {
+        $ClaudeEffort.SelectedValue = $TestClaudeEffort
+        if ($ClaudeEffort.SelectedIndex -lt 1) { throw 'O Claude não oferece o esforço solicitado neste modelo.' }
+    }
+    if ($TestCodexEffort) {
+        $CodexEffort.SelectedValue = $TestCodexEffort
+        if ($CodexEffort.SelectedIndex -lt 1) { throw 'O Codex não oferece o esforço solicitado neste modelo.' }
+    }
+}
+if ($TestMessage) {
+    $ProjectMode.IsChecked = [bool] $TestProjectMode
+    $Draft.Text = $TestMessage
+    $Send.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    if ($Sections.SelectedContent -ne $roomView) { throw 'A sala não está visível.' }
+    if ($state.Round.Pending.Count -ne 2) { throw 'Os dois participantes não começaram em paralelo.' }
+    while ($state.Round) { Start-Sleep -Milliseconds 150; Receive-Participants }
+    if ($state.Notice -ne 'Os dois agentes responderam.') { throw $state.Notice }
+    $state.History | Select-Object -Last 5 | Format-List role,label,content
+}
+if ($Preview) {
+    $canvas = $window.Content
+    $canvas.Background = $window.Background
+    $canvas.Measure([Windows.Size]::new(1050, 740))
+    $canvas.Arrange([Windows.Rect]::new(0, 0, 1050, 740))
+    $canvas.UpdateLayout()
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(1050, 740, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($canvas)
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [IO.File]::Create($Preview)
+    try { $encoder.Save($stream) } finally { $stream.Dispose() }
+}
+if ($TestMessage -or $Preview -or $TestCatalog) { return }
+
+$ticker = [Windows.Threading.DispatcherTimer]::new()
+$ticker.Interval = [TimeSpan]::FromMilliseconds(150)
+$ticker.Add_Tick({
+    if ($state.ApprovalOpen) { return }
+    if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
+    Receive-Participants; Receive-Attachments; Receive-ModelCatalog
+    Complete-WorkspaceAction; Complete-AppReload; Complete-ConnectionDiagnostics; Complete-SessionCompaction
+})
+$autoRefresh = [Windows.Threading.DispatcherTimer]::new()
+$autoRefresh.Interval = [TimeSpan]::FromSeconds(10)
+$autoRefresh.Add_Tick({
+    if ((Test-ProjectToolsVisible) -and $dashboardState.Data) {
+        Start-WorkspaceAction snapshot $null Snapshot -Quiet
+    }
+})
+$window.Add_Closing({
+    if ($state.Reload) { $_.Cancel = $true; return }
+    if ($state.Round -or $state.AttachmentJob -or $state.CompactJob) {
+        $_.Cancel = $true
+        $state.Notice = 'Aguarde a operação em andamento para fechar a sala.'
+        Show-Status
+    } else {
+        try { Save-ConversationPreferences }
+        catch {
+            $_.Cancel = $true
+            $state.Notice = "Não foi possível salvar as preferências. $($_.Exception.Message)"
+            Show-Status
+        }
+    }
+})
+$window.Add_Closed({
+    $ticker.Stop()
+    $autoRefresh.Stop()
+    if ($state.Recording) { Close-RoomMicrophone }
+    Stop-RoomSpeech
+    if ($state.Catalog) {
+        $state.Catalog.Process.Dispose()
+    }
+    if ($state.DiagnosticJob) { $state.DiagnosticJob.Process.Dispose() }
+    if ($state.Round) {
+        foreach ($call in $state.Round.Pending.Values) {
+            if ($call.Streaming) { $call.Process.StandardInput.Close() }
+        }
+    }
+    if ($dashboardState.Job) {
+        $process = $dashboardState.Job.Process
+        if (!$process.HasExited) { $process.Kill() }
+        $process.Dispose()
+    }
+})
+$window.Add_Loaded({
+    try { $state.Catalog = Start-RoomCall @{ action = 'models'; directory = $directory } }
+    catch {
+        $state.Catalog = $null
+        Restore-ConversationModels
+        Show-Status
+    }
+})
+if ($reloadData) { $window.Add_ContentRendered({ [IO.File]::Delete($reloadFile) }) }
+$primaryWorkArea = [Windows.SystemParameters]::WorkArea
+$window.Width = [Math]::Max($window.MinWidth, [Math]::Min($window.Width, $primaryWorkArea.Width))
+$window.Height = [Math]::Max($window.MinHeight, [Math]::Min($window.Height, $primaryWorkArea.Height))
+$window.Left = $primaryWorkArea.Left + [Math]::Max(0, ($primaryWorkArea.Width - $window.Width) / 2)
+$window.Top = $primaryWorkArea.Top + [Math]::Max(0, ($primaryWorkArea.Height - $window.Height) / 2)
+$ticker.Start()
+$autoRefresh.Start()
+$window.Topmost = $true
+$window.Add_Activated({ $window.Topmost = $false })
+$null = $window.ShowDialog()
