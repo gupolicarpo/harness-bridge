@@ -1,36 +1,59 @@
 # Harness Bridge
 
-Uma sala local para conversar com Codex, Claude Code e Gemini sobre a mesma pasta. Escolha os participantes de cada envio e os modelos com seus níveis de esforço. A sala pode encaminhar réplicas para que os agentes comentem as respostas dos colegas.
+**Use Codex, Claude Code, and Gemini in one Windows desktop chat.** Send a question to one agent or several, watch their replies arrive in the same room, and let them review each other's work in a shared project folder.
 
-O app inicia os clientes oficiais instalados no Windows em segundo plano quando você envia uma mensagem. Basta entrar na sua conta em cada cliente uma vez. A conversa usa os limites das suas contas, sem exigir chaves de API. Quando a opção **Do próprio harness** está selecionada, o Codex e o Claude Code aplicam suas configurações e a sala mostra os pedidos de aprovação que eles encaminham. O Gemini participa pelo Antigravity CLI, com uso de créditos extras desativado e acesso de consulta à pasta do projeto.
+Harness Bridge launches the official clients on demand and uses your existing sign-ins and account quotas. You can keep Codex Desktop, Claude Code terminals, and the Antigravity App closed. No model API keys are required.
 
-## Instalação no Windows
+## What you can do
 
-1. Instale o Node.js 22.12 ou mais recente.
-2. Instale o [Codex CLI](https://developers.openai.com/codex/cli) via npm e o [Claude Code](https://code.claude.com/docs/en/setup) com o instalador nativo. Abra ambos e entre nas suas contas. Os comandos `codex.cmd` e `claude.exe` precisam estar no PATH.
-3. Para usar o Gemini, instale o [Antigravity CLI](https://antigravity.google/docs/cli/install/), confirme que `agy.exe` está no PATH e entre no CLI com sua conta Google.
-4. Na pasta deste repositório, rode `npm ci --ignore-scripts`. O SQLite usado pelo Concord já vem compilado para Windows.
-5. Abra **Abrir Harness Bridge.cmd**. Na primeira abertura, ele compila o launcher com o .NET Framework do Windows. Depois, você também pode abrir **app/Harness Bridge.exe**.
+- **Run a shared room.** Choose who answers each message and select the model and reasoning effort available to each agent. Enable a reply round when you want the agents to comment on one another's answers.
+- **Work in a local folder.** Codex and Claude Code can use their native tools and surface permission requests. Gemini can read project files through Antigravity CLI in this version. Gemini calls use your Google account with credit overages disabled.
+- **Reopen native conversations.** Browse recent local Codex and Claude Code sessions, read their history, and continue the same session from the Bridge. Open histories sync automatically.
+- **Stay organized.** Bridge rooms, Codex sessions, and Claude Code sessions have separate sidebar groups. Search by title or folder, right-click to pin a conversation, and look for the yellow unread dot. It turns blue after the history loads.
 
-## Áudio e anexos
+## Quick start on Windows
 
-Para processar anexos e transcrever o microfone, instale Python 3.13, deixe `python.exe` no PATH e rode:
+The app's current interface is in Portuguese. The steps below include the button labels you will see.
+
+1. Install [Node.js](https://nodejs.org/) 22.12 or later.
+2. Install and sign in to the clients you want to use. Check that their commands are available on your PATH.
+
+   | Agent | Official client | Windows command |
+   | --- | --- | --- |
+   | Codex | [Codex CLI](https://developers.openai.com/codex/cli) | `codex.cmd` |
+   | Claude Code | [Claude Code native installer](https://code.claude.com/docs/en/setup) | `claude.exe` |
+   | Gemini | [Antigravity CLI](https://antigravity.google/docs/cli/install/) with Google sign-in | `agy.exe` |
+
+3. Clone the repository and install its dependencies.
+
+   ```powershell
+   git clone https://github.com/gupolicarpo/harness-bridge.git
+   cd harness-bridge
+   npm ci --ignore-scripts
+   ```
+
+4. Open **Abrir Harness Bridge.cmd**. The first launch builds the launcher with the Windows .NET Framework 4.x compiler. After that you can open **app/Harness Bridge.exe** directly.
+5. In **Sessões** (Sessions), choose **+ Sessão** to create a room. Mark the agents you want, pick their models, and press **Ctrl+Enter** to send. To work in a project folder, choose **Abrir pasta** (Open folder) and enable **Trabalhar na pasta** (Work in folder).
+
+## How it works
+
+The Bridge coordinates the discussion and saves room history locally. Each official client handles authentication, model execution, and its own session. The clients run on your computer and communicate with their providers for inference. With replies enabled (**Incluir réplicas**), the Bridge sends one additional turn to each selected agent after the first responses arrive.
+
+In the sidebar, **Codex** and **Claude Code** each show up to 100 recent native sessions. Opening a session shows up to 160 recent text messages. A new message sent from that view goes to the existing native session. Gemini currently joins Bridge rooms through Antigravity CLI.
+
+Room history, preferences, and prepared attachments live under `%LOCALAPPDATA%\HarnessBridge`. If you want shared tasks and project status, open **Recursos do projeto** (Project resources), select a Git repository, and click **Preparar pasta** (Prepare folder). This feature uses [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp).
+
+## Voice and attachments
+
+**Ler respostas** (Read replies) uses Windows text-to-speech. For microphone transcription and attachment processing, install Python 3.13, put `python.exe` on your PATH, and run these commands from the repository root.
 
 ```powershell
 python -m pip install -r requirements-media.txt
 python -c "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8')"
 ```
 
-O segundo comando baixa o modelo uma vez. Depois disso, a transcrição é local. **Ler respostas** usa as vozes instaladas no Windows e pode ser usado sem Python.
+The second command downloads the speech model once. Microphone transcription runs locally after that.
 
-## Dados locais e integração com Concord
+## License
 
-O histórico da sala, as preferências e os anexos ficam em `%LOCALAPPDATA%\HarnessBridge`. As sessões nativas ficam sob controle de cada harness.
-
-Na lateral **Sessões**, expanda **Codex** ou **Claude Code** para consultar até 100 conversas locais recentes por harness. Uma conversa aberta mostra até 160 mensagens de texto recentes e se atualiza automaticamente a cada poucos segundos. Use **Atualizar histórico** para conferir na hora. Para continuar a mesma conversa, escreva uma mensagem e use a seta ou Ctrl+Enter. O Bridge encaminha só a mensagem nova ao harness daquela sessão.
-
-As **Salas do Bridge** têm seu próprio grupo. A busca filtra por nome ou pasta, e o menu do botão direito permite fixar conversas. O ponto amarelo indica uma conversa não lida. Ele muda para azul quando o histórico é exibido.
-
-A sala é do Harness Bridge. A aba **Recursos do projeto** usa o [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp) para tarefas, mensagens e estado compartilhado. Para usar essa aba, instale o Git, selecione uma pasta que seja um repositório Git e clique em **Preparar pasta**.
-
-O Harness Bridge usa a licença [MIT](LICENSE). O Concord MCP é um projeto independente da Concord AI, também sob MIT. Seu aviso está em [LICENSE-CONCORD](LICENSE-CONCORD). Os avisos das fontes estão em [app/Fonts](app/Fonts).
+Harness Bridge is available under the [MIT License](LICENSE). Concord MCP is an independent project by Concord AI and is also MIT-licensed. See [LICENSE-CONCORD](LICENSE-CONCORD) and the font notices in [app/Fonts](app/Fonts).
