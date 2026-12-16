@@ -149,7 +149,7 @@ export async function codexNative(executable, args, options, timeout, request, a
     if (auth.account?.type !== 'chatgpt') throw new Error('O servidor local do Codex não confirmou o login com ChatGPT.');
     const inheritPermissions = request.permissionProfile === 'harness' && !request.compact;
     const base = {
-      cwd: options.cwd, model: request.model, modelProvider: 'openai',
+      cwd: options.cwd, model: request.model, ...(!request.existingOnly && { modelProvider: 'openai' }),
       ...(!inheritPermissions && {
         approvalsReviewer: 'user',
         sandbox: request.compact || request.permissionProfile === 'review' ? 'read-only' : 'workspace-write',
@@ -163,10 +163,13 @@ export async function codexNative(executable, args, options, timeout, request, a
     if (request.session) {
       try { thread = await rpc('thread/resume', { ...base, threadId: request.session, excludeTurns: true }); }
       catch (error) {
-        if (request.compact || !/not found|no rollout/i.test(error.message)) throw error;
+        if (request.existingOnly || request.compact || !/not found|no rollout/i.test(error.message)) throw error;
       }
     }
     const resumed = Boolean(thread);
+    if (request.existingOnly && thread?.thread.id !== request.session) {
+      throw new Error('O Codex não confirmou a sessão original.');
+    }
     thread ??= await start();
     if (thread.modelProvider !== 'openai' || (!inheritPermissions && thread.approvalsReviewer !== 'user')) {
       throw new Error('O Codex não confirmou o provedor ou o encaminhamento de aprovação da sala.');

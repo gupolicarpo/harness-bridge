@@ -27,6 +27,8 @@ function Save-ConversationPreferences([string] $Name = $ConversationPicker.Selec
         draftAttachments = @($state.Attachments)
         claudeModel = Get-ModelId $Claude
         codexModel = Get-ModelId $Codex
+        geminiModel = Get-ModelId $Gemini
+        geminiActive = [bool] $GeminiActive.IsChecked
         claudeEffort = $ClaudeEffort.SelectedValue
         codexEffort = $CodexEffort.SelectedValue
         permissionProfile = $PermissionProfile.SelectedValue
@@ -48,6 +50,7 @@ function Select-ConversationModel($Picker, [string] $Id) {
 }
 
 function Open-Conversation([string] $Id) {
+    Close-NativeSession
     Stop-RoomSpeech
     $state.ConversationId = $Id
     $state.LastDispatch = $null
@@ -57,7 +60,9 @@ function Open-Conversation([string] $Id) {
     $state.Notice = ''
     $state.LegacyModels = $null
     $state.RestoreEfforts = $null
+    $updated = Get-BridgeSessionUpdated $Id
     Load-History
+    $null = Set-SessionSeen (Get-BridgeSessionKey $Id) $updated
     $saved = Read-ConversationPreferences "$stem.settings.json"
     $Draft.Text = [string] $saved.draft
     $state.Attachments = @($saved.draftAttachments | Where-Object { $_ -and $_.id })
@@ -69,8 +74,10 @@ function Open-Conversation([string] $Id) {
     } else { 'harness' }
     $FollowUp.IsChecked = $false
     $ClaudeActive.IsChecked = $CodexActive.IsChecked = $true
+    $GeminiActive.IsChecked = [bool] $saved.geminiActive
     Select-ConversationModel $Claude $(if ($saved.claudeModel) { $saved.claudeModel } else { 'sonnet' })
     Select-ConversationModel $Codex $(if ($saved.codexModel) { $saved.codexModel } else { 'gpt-6.1-terra' })
+    Select-ConversationModel $Gemini $(if ($saved.geminiModel) { $saved.geminiModel } else { 'gemini-4-carbon-medium' })
     $ClaudeEffort.SelectedIndex = $CodexEffort.SelectedIndex = 0
     if ($saved.claudeEffort -or $saved.codexEffort) {
         $state.RestoreEfforts = @{ claude = $saved.claudeEffort; codex = $saved.codexEffort }
@@ -171,6 +178,7 @@ function New-RoomSession([switch] $Sub) {
     $item.Tag = [Guid]::NewGuid().ToString('N')
     $item.Content = $entry.name.Substring(0, [Math]::Min(70, $entry.name.Length))
     $preferences = @{ name = $item.Content; claudeModel = Get-ModelId $Claude; codexModel = Get-ModelId $Codex
+        geminiModel = Get-ModelId $Gemini; geminiActive = [bool] $GeminiActive.IsChecked
         claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue }
     if ($parent) {
         $preferences.parent = $parent
@@ -183,41 +191,73 @@ function New-RoomSession([switch] $Sub) {
 
 function Sync-SessionTree {
     if (!$SessionTree) { return }
+    $guard = $state.SyncingTree
     $state.SyncingTree = $true
     try {
-        $signature = @($ConversationPicker.Items | ForEach-Object {
-            "$($_.Tag)=$($_.Content)>$($state.ConversationParents[[string] $_.Tag])"
-        }) -join '|'
-        if ($signature -ne $state.SessionTreeSignature -or !$state.SessionNodes) {
-            $state.SessionTreeSignature = $signature
-            $state.SessionNodes = @{}
-            $SessionTree.Items.Clear()
-            foreach ($entry in $ConversationPicker.Items) {
-                $node = [Windows.Controls.TreeViewItem]::new()
-                $node.Tag = [string] $entry.Tag
-                $label = [Windows.Controls.TextBlock]::new()
-                $label.Text = [string] $entry.Content
-                $label.TextTrimming = [Windows.TextTrimming]::CharacterEllipsis
-                $node.Header = $label
-                $node.ToolTip = [string] $entry.Content
-                $state.SessionNodes[$node.Tag] = $node
+        if (!$state.BridgeSessionFolder) {
+            $state.BridgeSessionFolder = New-SessionNode 'Salas do Bridge'
+            [void] $SessionTree.Items.Add($state.BridgeSessionFolder)
+            Add-NativeSessionFolders
+        }
+        $group = $state.BridgeSessionFolder
+        $searching = [bool] $SessionSearch.Text.Trim()
+        $rootIds = @{}
+        foreach ($entry in $ConversationPicker.Items) {
+            if (!$state.ConversationParents[[string] $entry.Tag]) { $rootIds[[string] $entry.Tag] = $true }
+        }
+        $rows = @(foreach ($entry in $ConversationPicker.Items) {
+            $id = [string] $entry.Tag
+            $parent = [string] $state.ConversationParents[$id]
+            if (!$rootIds.ContainsKey($parent)) { $parent = '' }
+            $key = Get-BridgeSessionKey $id
+            [pscustomobject] @{ Id = $id; Parent = $parent; Title = [string] $entry.Content; Key = $key
+                Pinned = $sidebar.pinned.ContainsKey($key)
+                Matches = Test-SessionSearch $entry.Content $state.Workspace
+                Unread = Test-SessionUnread $key (Get-BridgeSessionUpdated $id) }
+        })
+        $visible = @{}
+        $pinnedFamilies = @{}
+        foreach ($row in $rows) {
+            if (!$searching -or $row.Matches) {
+                $visible[$row.Id] = $true
+                if ($row.Parent) { $visible[$row.Parent] = $true }
             }
-            foreach ($entry in $ConversationPicker.Items) {
-                $id = [string] $entry.Tag
-                $parent = [string] $state.ConversationParents[$id]
-                # Only nest under a top-level session, so corrupted parent chains can never hide a node.
-                $nest = $parent -and $parent -ne $id -and $state.SessionNodes.ContainsKey($parent) -and
-                        !$state.ConversationParents[$parent]
-                if ($nest) { $null = $state.SessionNodes[$parent].Items.Add($state.SessionNodes[$id]) }
-                else { $null = $SessionTree.Items.Add($state.SessionNodes[$id]) }
+            if ($row.Pinned) {
+                $family = if ($row.Parent) { $row.Parent } else { $row.Id }
+                $pinnedFamilies[$family] = $true
             }
         }
-        if ($state.ConversationId -and $state.SessionNodes.ContainsKey([string] $state.ConversationId)) {
+        $signature = ConvertTo-Json -InputObject @($searching, $state.Workspace, $rows) -Depth 4 -Compress
+        if ($signature -cne $state.SessionTreeSignature) {
+            $state.SessionTreeSignature = $signature
+            $expanded = @{}
+            foreach ($node in $state.SessionNodes.Values) { $expanded[$node.Tag] = $node.IsExpanded }
+            $state.SessionNodes = @{}
+            $group.Items.Clear()
+            $ordered = @($rows | Where-Object { $visible.ContainsKey($_.Id) })
+            foreach ($row in $ordered) {
+                $promoted = if ($row.Parent) { $row.Pinned } else { $pinnedFamilies.ContainsKey($row.Id) }
+                $row | Add-Member -NotePropertyName Promoted -NotePropertyValue $promoted
+            }
+            $ordered = @($ordered | Where-Object Promoted) + @($ordered | Where-Object { !$_.Promoted })
+            foreach ($row in $ordered) {
+                $state.SessionNodes[$row.Id] = New-SessionNode $row.Title $row.Id $state.Workspace $row.Key $row.Unread
+            }
+            foreach ($row in $ordered) {
+                $node = $state.SessionNodes[$row.Id]
+                $owner = if ($row.Parent) { $state.SessionNodes[$row.Parent] } else { $group }
+                [void] $owner.Items.Add($node)
+                $node.IsExpanded = $searching -or $expanded[$row.Id]
+            }
+            if (!$ordered.Count -and $searching) { [void] $group.Items.Add((New-SessionNode 'Nenhum resultado')) }
+            $group.IsExpanded = $true
+        }
+        if (!$state.NativeHistory -and $state.ConversationId -and $state.SessionNodes.ContainsKey([string] $state.ConversationId)) {
             $current = $state.SessionNodes[[string] $state.ConversationId]
             if ($current.Parent -is [Windows.Controls.TreeViewItem]) { $current.Parent.IsExpanded = $true }
             if (!$current.IsSelected) { $current.IsSelected = $true }
         }
-    } finally { $state.SyncingTree = $false }
+    } finally { $state.SyncingTree = $guard }
 }
 
 function Set-ConcordSessionsVisible([bool] $Show) {
@@ -231,9 +271,28 @@ if ($SessionTree) {
     $NewSession.Add_Click({ New-RoomSession })
     $NewSubSession.Add_Click({ New-RoomSession -Sub })
     $ConversationPicker.Add_SelectionChanged({ Sync-SessionTree })
+    $SessionSearch.Add_TextChanged({
+        Sync-SessionTree
+        foreach ($agent in 'codex','claude') {
+            Show-NativeFolder $agent
+            if ($SessionSearch.Text.Trim() -and $nativeFolderNodes[$agent]) { $nativeFolderNodes[$agent].IsExpanded = $true }
+        }
+    })
     $SessionTree.Add_SelectedItemChanged({
         if ($state.SyncingTree -or !$SessionTree.SelectedItem) { return }
-        $id = [string] $SessionTree.SelectedItem.Tag
+        $tag = $SessionTree.SelectedItem.Tag
+        if ($tag -in 'codex','claude') {
+            $SessionTree.SelectedItem.IsExpanded = $true
+            Start-NativeHistoryRead $tag
+            return
+        }
+        if ($tag.NativeAgent) {
+            if ($tag.Refresh -or $tag.Id -ne $state.NativeHistory.Id -or $tag.NativeAgent -ne $state.NativeHistory.NativeAgent) { Open-NativeSession $tag }
+            return
+        }
+        if (!$tag -or !$state.SessionNodes.ContainsKey([string] $tag)) { return }
+        Close-NativeSession
+        $id = [string] $tag
         if ($id -eq $state.ConversationId) { return }
         $item = $ConversationPicker.Items | Where-Object { [string] $_.Tag -eq $id } | Select-Object -First 1
         if ($item) { $ConversationPicker.SelectedItem = $item; $Sections.SelectedItem = $RoomTab }
@@ -249,10 +308,12 @@ if ($SessionTree) {
         elseif ($RoomShell.ActualWidth -lt 1050 -and $SessionSidebar.Visibility -eq 'Visible') { Set-ConcordContextVisible $false }
     })
     $ChatColumn.Add_SizeChanged({
-        $compact = $ChatColumn.ActualWidth -lt 640
-        $AgentPickers.Columns = if ($compact) { 1 } else { 2 }
-        $AgentPickers.Children[0].Margin = if ($compact) { '0,0,0,5' } else { '0,0,5,0' }
-        $AgentPickers.Children[1].Margin = if ($compact) { '0' } else { '5,0,0,0' }
+        $columns = if ($ChatColumn.ActualWidth -lt 640) { 1 } elseif ($ChatColumn.ActualWidth -lt 780) { 2 } else { 3 }
+        $AgentPickers.Columns = $columns
+        for ($index = 0; $index -lt $AgentPickers.Children.Count; $index++) {
+            $right = if ($index % $columns -eq $columns - 1) { 0 } else { 6 }
+            $AgentPickers.Children[$index].Margin = [Windows.Thickness]::new(0, 0, $right, 4)
+        }
         $fileBelow = $ChatColumn.ActualWidth -lt 790
         [Windows.Controls.Grid]::SetRow($DraftFiles, [int] $fileBelow)
         [Windows.Controls.Grid]::SetColumn($DraftFiles, [int] (!$fileBelow))
@@ -264,5 +325,6 @@ if ($SessionTree) {
         $show = $SessionSidebar.Visibility -ne 'Visible'
         if ($show -and $RoomShell.ActualWidth -lt 1050) { Set-ConcordContextVisible $false }
         Set-ConcordSessionsVisible $show
+        if ($show) { Sync-SessionSidebar }
     })
 }

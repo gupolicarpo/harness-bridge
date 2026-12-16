@@ -1,0 +1,103 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const pageSize = 100;
+const historySize = 160;
+
+async function bridgeSessions(directory) {
+  const known = new Set();
+  const files = await readdir(directory);
+  for (const file of files) {
+    if (!/^sala(?:-[\da-f]{64})?(?:\.[\da-f]{32})?\.sessions\.json$/i.test(file)) continue;
+    try {
+      const entries = JSON.parse(await readFile(join(directory, file), 'utf8'));
+      for (const { id } of Object.values(entries)) {
+        if (typeof id === 'string') known.add(id.toLowerCase());
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('Não foi possível separar o histórico das salas do Bridge.');
+    }
+  }
+  return known;
+}
+
+function text(value) {
+  if (typeof value === 'string') return value.trim();
+  return (Array.isArray(value) ? value : []).filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text.trim()).filter(Boolean).join('\n\n');
+}
+
+function sessionTitle(value, fallback) {
+  return typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim().slice(0, 130) : fallback;
+}
+
+export async function nativeHistory({ agent, action, id, directory }, codex) {
+  if (agent !== 'claude' && agent !== 'codex') throw new Error('Harness desconhecido.');
+  const listing = action === 'native-list';
+  if (!listing && (typeof id !== 'string' || !uuid.test(id))) throw new Error('Sessão inválida.');
+  const known = await bridgeSessions(directory);
+  if (!listing && known.has(id.toLowerCase())) throw new Error('Abra esta sessão pela sala do Bridge.');
+  const label = agent === 'claude' ? 'Claude Code' : 'Codex';
+  let entries;
+  if (agent === 'claude') {
+    // These SDK functions only read the installed Claude Code session store.
+    const require = createRequire(import.meta.url);
+    const sdk = pathToFileURL(require.resolve('@anthropic-ai/claude-agent-sdk'));
+    const { listSessions, getSessionMessages, getSessionInfo } = await import(sdk);
+    if (action === 'native-target') {
+      const session = await getSessionInfo(id);
+      if (!session?.cwd) throw new Error('O Claude Code não encontrou a pasta da sessão.');
+      return { cwd: session.cwd };
+    }
+    entries = listing
+      ? (await listSessions({ limit: pageSize })).map(session => ({
+          id: session.sessionId, title: session.customTitle || session.summary, cwd: session.cwd,
+          updated: session.lastModified,
+        }))
+      : (await getSessionMessages(id)).filter(entry => !entry.parent_tool_use_id).map(entry => ({
+          role: entry.type === 'user' ? 'user' : 'agent', content: text(entry.message?.content),
+        }));
+  } else if (action === 'native-target') {
+    const { thread } = await codex('thread/read', { threadId: id });
+    if (thread.status?.type === 'active') throw new Error('Já existe uma resposta em andamento nessa sessão.');
+    if (!thread.cwd) throw new Error('O Codex não encontrou a pasta da sessão.');
+    return { cwd: thread.cwd };
+  } else if (listing) {
+    const result = await codex('thread/list', {
+      limit: pageSize, sortKey: 'updated_at', archived: false, excludedThreadIds: [...known].slice(-100), useStateDbOnly: true,
+      sourceKinds: ['cli', 'vscode', 'appServer', 'exec'],
+    });
+    entries = result.data.map(thread => ({
+      id: thread.id, title: thread.name || thread.preview, cwd: thread.cwd, updated: thread.updatedAt * 1000,
+    }));
+  } else {
+    let turns;
+    try {
+      const result = await codex('thread/turns/list', {
+        threadId: id, limit: 80, sortDirection: 'desc', itemsView: 'full',
+      });
+      turns = result.data.toReversed();
+    } catch (error) {
+      if (error.code !== -32601) throw error;
+      const result = await codex('thread/read', { threadId: id, includeTurns: true });
+      turns = result.thread.turns;
+    }
+    entries = turns.flatMap(turn => (turn.items ?? []).flatMap(item => {
+      if (item.type === 'userMessage') return [{ role: 'user', content: text(item.content) }];
+      if (item.type === 'agentMessage') return [{ role: 'agent', content: text(item.text) }];
+      return [];
+    }));
+  }
+  if (listing) {
+    return { sessions: entries.filter(entry => typeof entry.id === 'string' && uuid.test(entry.id)
+      && !known.has(entry.id.toLowerCase())).map(entry => ({
+      ...entry, title: sessionTitle(entry.title, `Conversa do ${label}`),
+    })) };
+  }
+  return { messages: entries.filter(entry => entry.content).slice(-historySize).map(entry => ({
+    label: entry.role === 'user' ? 'Você' : label, ...entry,
+  })) };
+}

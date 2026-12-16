@@ -67,7 +67,7 @@ function Read-RoomReply([string] $Role, [string] $Content) {
             }
             $state.SpeechVoices[$Role] = $state.Speech.Voice
         } else { $state.Speech.Voice = $state.SpeechVoices[$Role] }
-        $label = if ($Role -eq 'claude') { 'Claude' } else { 'Codex' }
+        $label = switch ($Role) { claude { 'Claude' } gemini { 'Gemini' } default { 'Codex' } }
         [void] $state.Speech.Speak("$label. $Content", 17)
     } catch {
         $ReadReplies.IsChecked = $false

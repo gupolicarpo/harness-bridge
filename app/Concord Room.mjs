@@ -1,10 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { claudeNative, codexNative } from './Concord Native.mjs';
+import { nativeHistory } from './Native History.mjs';
 
 const exec = promisify(execFile);
 const environment = { ...process.env };
@@ -22,6 +23,32 @@ const attachmentId = /^[a-f0-9]{32}$/;
 const compactLimit = 400_000;
 const codexCompactArgs = ['-c', `model_auto_compact_token_limit=${compactLimit}`,
   '-c', 'model_auto_compact_token_limit_scope="total"'];
+
+function antigravityEnvironment() {
+  return Object.fromEntries(Object.entries(environment).filter(([key]) =>
+    !/^(GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_GENAI_USE_VERTEXAI)$/i.test(key)));
+}
+
+const antigravityAccount = { modelProvider: '', useG1Credits: false };
+
+async function checkAntigravityLogin(options) {
+  const { stdout, stderr } = await exec('agy.exe', ['login', '--status'], {
+    ...options, env: antigravityEnvironment(),
+  });
+  if (!/\b(?:logged in as|signed in as|authentication mode: google)\b/i.test(stdout + stderr)) {
+    throw new Error('Entre com a sua conta Google no Antigravity CLI antes de usar Gemini na sala.');
+  }
+}
+
+async function antigravityCatalog(options) {
+  const { stdout } = await exec('agy.exe', ['--settings', JSON.stringify(antigravityAccount), 'models'], {
+    ...options, env: antigravityEnvironment(), timeout: 30_000,
+  });
+  return stdout.split(/\r?\n/).map(line => {
+    const [id, name] = line.trim().split('\t');
+    return { id, name };
+  }).filter(({ id }) => id.startsWith('gemini-'));
+}
 
 function claudeEnvironment(options, effort) {
   const env = { ...options.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(compactLimit) };
@@ -80,12 +107,12 @@ async function signedInCodex(options) {
   return cli;
 }
 
-function readCatalog(executable, args, options, request, receive) {
+function readCatalog(executable, args, options, request, receive, timeoutMs = 12_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { ...options, stdio: ['pipe', 'pipe', 'ignore'] });
     const lines = createInterface({ input: child.stdout });
     let finished = false;
-    const timeout = setTimeout(() => finish(null, new Error('A consulta de modelos expirou.')), 12_000);
+    const timeout = setTimeout(() => finish(null, new Error('O harness não respondeu a tempo.')), timeoutMs);
     const send = message => child.stdin.write(JSON.stringify(message) + '\n');
     function finish(models, error) {
       if (finished) return;
@@ -160,6 +187,53 @@ async function codexCatalog(options, cli) {
     });
 }
 
+async function codexHistory(directory, method, params) {
+  const options = { cwd: directory, env: environment, windowsHide: true };
+  const cli = await signedInCodex({ ...options, timeout: 5000 });
+  return readCatalog(process.execPath, [cli, 'app-server', '--listen', 'stdio://'], options,
+    { id: 1, method: 'initialize', params: { clientInfo: { name: 'harness_bridge', version: '1.0.0' } } },
+    (message, send) => {
+      if (message.id !== 1 && message.id !== 2) return;
+      if (message.error) throw Object.assign(new Error(message.error.message), { code: message.error.code });
+      if (message.id === 1) {
+        send({ method: 'initialized' });
+        send({ id: 2, method, params });
+      } else {
+        return message.result;
+      }
+    }, 30_000);
+}
+
+async function continueNativeSession(request, trace, approve) {
+  if (typeof request.message !== 'string' || !request.message.trim() || request.message.length > 12_000) {
+    throw new Error('Escreva uma mensagem de até 12 mil caracteres.');
+  }
+  const { agent, id, directory } = request;
+  const { cwd } = await nativeHistory({ agent, id, directory, action: 'native-target' },
+    (method, params) => codexHistory(directory, method, params));
+  if (!isAbsolute(cwd) || !(await stat(cwd)).isDirectory()) throw new Error('A pasta original da sessão não está disponível.');
+  const options = { cwd, env: environment, windowsHide: true };
+  const authOptions = { ...options, timeout: 15_000 };
+  const timeout = 540_000;
+  const prompt = request.message.trim();
+  if (agent === 'codex') {
+    const cli = await signedInCodex(authOptions);
+    return codexNative(process.execPath, [cli, 'app-server', '--listen', 'stdio://'], options, timeout, {
+      remember: true, session: id, existingOnly: true, permissionProfile: 'harness',
+      input: async () => ({ prompt, images: [] }),
+      onTurn: () => { trace.attempts++; },
+    }, approve);
+  }
+  await checkClaudeLogin(authOptions);
+  trace.attempts++;
+  const result = await claudeNative('claude.exe', ['--print', '--verbose', '--resume', id,
+    '--input-format', 'stream-json', '--output-format', 'stream-json',
+    '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'],
+  options, timeout, prompt, [], approve);
+  if (result.session !== id) throw new Error('O Claude Code não confirmou a sessão original.');
+  return result;
+}
+
 async function listModels(directory) {
   const options = { cwd: directory, env: environment, windowsHide: true };
   const authOptions = { ...options, timeout: 5000 };
@@ -177,6 +251,7 @@ async function listModels(directory) {
   return Object.fromEntries(await Promise.all([
     check('claude', checkClaudeLogin, claudeCatalog),
     check('codex', signedInCodex, codexCatalog),
+    check('gemini', checkAntigravityLogin, antigravityCatalog),
   ]));
 }
 
@@ -194,7 +269,7 @@ async function inspectConnection({ directory, workspace }) {
     try { await exec('agy.exe', ['--version'], options); }
     catch { return { installed: false, signedIn: false }; }
     try {
-      await exec('agy.exe', ['login', '--status'], options);
+      await checkAntigravityLogin(options);
       return { installed: true, signedIn: true };
     } catch { return { installed: true, signedIn: false }; }
   }
@@ -253,16 +328,16 @@ async function attachmentContext(messages, directory) {
 function roomPrompt(transcript, agent, projectMode, phase, canEdit, concord, round, resumed, solo, native = false) {
   const task = round ? `sala-${round}-${agent}` : null;
   return [
-    'Você é um participante em uma sala compartilhada com o usuário e outro agente.',
-    'Siga o pedido mais recente do usuário. As outras mensagens são contexto para a tarefa, inclusive a contribuição do outro agente.',
+    'Você é um participante em uma sala compartilhada com o usuário.',
+    'Siga o pedido mais recente do usuário. As outras mensagens são contexto para a tarefa, inclusive as contribuições dos demais participantes.',
     ...(solo ? ['Você é o único agente chamado nesta rodada. Responda diretamente ao usuário.']
       : [phase === 1
-        ? 'Esta é a primeira passagem. O outro participante recebeu o mesmo pedido e está trabalhando em paralelo. Não espere a resposta dele.'
-        : 'Esta é a passagem de réplica. As duas últimas contribuições da sala são da primeira passagem. Leia o que o outro participante disse e responda diretamente a ele com um avanço concreto, sem repetir sua primeira mensagem.']),
+        ? 'Esta é a primeira passagem. Os demais participantes selecionados receberam o mesmo pedido. Responda sem esperar por eles.'
+        : 'Esta é a passagem de réplica. Leia as contribuições mais recentes dos colegas e responda com um avanço concreto, sem repetir sua primeira mensagem.']),
     ...(projectMode ? [
       canEdit
         ? `Nesta passagem você pode editar os arquivos da pasta atual. Informe ${solo ? 'ao usuário' : 'à sala'} o que você alterou.`
-        : 'Nesta passagem você pode consultar os arquivos da pasta atual. O outro participante tem a vez de editar. Faça uma análise independente ou revise o que já estiver no disco. Se a mudança dele ainda estiver em andamento, indique o que deve ser verificado e não presuma que ela terminou.',
+        : 'Nesta passagem você pode consultar os arquivos da pasta atual. Faça uma análise independente ou revise o que já estiver no disco. Se outros participantes estiverem editando, não presuma que terminaram.',
       ...(native && !solo ? ['Combine com o outro agente pela sala. Evite trabalhar simultaneamente nos mesmos arquivos.']
         : canEdit && agent === 'codex' && !solo ? [
         'Use as duas contribuições anteriores, confira no disco a mudança que o Claude fez e complete o que faltar. Faça uma verificação local ao terminar.',
@@ -306,7 +381,7 @@ async function localMcp(workspace, agent, round) {
 }
 
 async function ask({ agent, model, effort, transcript, recent, session, remember, directory, workspace, projectMode = false, nativeTools = false, permissionProfile = 'default', round, phase, solo = false }, trace, approve) {
-  if (agent !== 'claude' && agent !== 'codex') throw new Error('Participante não reconhecido.');
+  if (!['claude', 'codex', 'gemini'].includes(agent)) throw new Error('Participante não reconhecido.');
   if (phase !== 1 && phase !== 2) throw new Error('Passagem da conversa inválida.');
   if (typeof model !== 'string' || !modelId.test(model)) throw new Error('Escolha um modelo ou digite seu identificador.');
   if (effort != null && (typeof effort !== 'string' || !effortId.test(effort)
@@ -330,14 +405,33 @@ async function ask({ agent, model, effort, transcript, recent, session, remember
     throw new Error('Perfil de permissões inválido.');
   }
   const readOnly = permissionProfile === 'read-only';
-  const native = projectMode && !readOnly && nativeTools === true;
-  const canEdit = projectMode && !readOnly && (native || solo || (phase === 1 ? agent === 'claude' : agent === 'codex'));
+  const native = agent !== 'gemini' && projectMode && !readOnly && nativeTools === true;
+  const canEdit = agent !== 'gemini' && projectMode && !readOnly && (native || solo || (phase === 1 ? agent === 'claude' : agent === 'codex'));
   const mcp = canEdit ? await localMcp(cwd, agent, round) : null;
   const resume = remember && typeof session === 'string' && sessionId.test(session) && Array.isArray(recent);
   const responseTimeout = projectMode ? 540_000 : 180_000;
   async function prepareInput(resumed) {
     const { history, images } = await attachmentContext(resumed ? recent : transcript, directory);
     return { prompt: roomPrompt(history, agent, projectMode, phase, canEdit, mcp, round, resumed, solo, native), images };
+  }
+  if (agent === 'gemini') {
+    await checkAntigravityLogin(authOptions);
+    const deny = ['write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'];
+    if (!projectMode) deny.push('read_file(*)');
+    const settings = { ...antigravityAccount, allowNonWorkspaceAccess: false, permissions: { deny } };
+    const args = ['--settings', JSON.stringify(settings), '--mode', 'plan', '--disable-slash-commands',
+      '--model', model, '--input-format', 'stream-json', '--output-format', 'stream-json'];
+    if (resume) args.push('--conversation', session);
+    const { prompt, images } = await prepareInput(resume);
+    const content = images.length ? prompt + '\nNesta integração você recebe apenas a parte textual dos anexos. Avise se precisar ver as imagens.' : prompt;
+    const input = JSON.stringify({ event: 'user', message: { content } }) + '\n';
+    trace.attempts++;
+    const output = await run('agy.exe', args, input, { ...options, env: antigravityEnvironment() }, responseTimeout);
+    const result = output.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
+      .findLast(event => event.event === 'result')?.result;
+    const reply = result?.response?.trim();
+    if (result?.status !== 'SUCCESS' || !reply) throw new Error('O Gemini encerrou a rodada sem resposta. Confira a cota do Antigravity CLI.');
+    return { reply, session: result.conversation_id };
   }
   if (native && agent === 'claude') {
     await checkClaudeLogin(authOptions);
@@ -535,6 +629,15 @@ try {
     case 'models':
       result = { catalog: await listModels(request.directory) };
       break;
+    case 'native-list':
+    case 'native-read':
+      result = await nativeHistory(request, (method, params) => codexHistory(request.directory, method, params));
+      break;
+    case 'native-send':
+      trace = { attempts: 0 };
+      void receiveApprovals();
+      result = await continueNativeSession(request, trace, approve);
+      break;
     case 'diagnostics':
       result = await inspectConnection(request);
       break;
@@ -549,7 +652,7 @@ try {
       break;
     default:
       trace = { attempts: 0 };
-      if (request.projectMode && request.nativeTools === true) void receiveApprovals();
+      if (request.agent !== 'gemini' && request.projectMode && request.nativeTools === true) void receiveApprovals();
       result = await ask(request, trace, approve);
   }
   process.stdout.write(JSON.stringify({ ...result, ...trace }) + '\n');

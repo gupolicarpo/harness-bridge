@@ -270,6 +270,23 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
             <Border Background="#1D1F26" CornerRadius="6" Padding="8,5">
               <TextBlock x:Name="RoomFolderPath" Foreground="#E1E2EA" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
             </Border>
+            <Grid Margin="0,12,0,0">
+              <TextBox x:Name="SessionSearch" Background="#23262E" Foreground="#E1E2EA" CaretBrush="#E1E2EA"
+                       BorderBrush="#424752" Padding="8,5" AutomationProperties.Name="Buscar sessões"
+                       ToolTip="Buscar por nome ou pasta"/>
+              <TextBlock Text="Buscar sessões" Foreground="#A5A9B7" Margin="9,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=SessionSearch}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
           </StackPanel>
           <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="14,9">
             <DockPanel>
@@ -280,7 +297,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
             </DockPanel>
           </Border>
           <TreeView x:Name="SessionTree" Background="Transparent" BorderThickness="0" Padding="10,2,10,10"
-                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Sessões desta pasta"/>
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Salas e sessões dos harnesses"/>
         </DockPanel>
       </Border>
     <Grid x:Name="ChatColumn" Grid.Column="1">
@@ -324,6 +341,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
         </TabControl.Template>
         <TabItem Header="Sala de conversa" x:Name="RoomTab">
           <Grid>
+          <Grid x:Name="RoomBody">
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Grid.Row="0" Margin="24,20,16,4">
       <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
@@ -414,13 +432,25 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                            AutomationProperties.Name="Codex em andamento"/>
             </StackPanel>
           </Border>
+          <Border x:Name="GeminiActivity" Background="#182621" BorderBrush="#314B40" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="4,0,0,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock x:Name="GeminiElapsed" DockPanel.Dock="Right" Foreground="#AEB8CA" FontSize="12" Margin="6,0,0,0"/>
+                <TextBlock Text="Gemini" Foreground="#A6DDBA" FontSize="12" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="GeminiActivityText" Foreground="#D7DDE8" FontSize="12" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.LiveSetting="Polite" Margin="0,2,0,5"/>
+              <ProgressBar Height="3" IsIndeterminate="True" Foreground="#A6DDBA" Background="#314B40" BorderThickness="0"
+                           AutomationProperties.Name="Gemini em andamento"/>
+            </StackPanel>
+          </Border>
         </UniformGrid>
         <Border x:Name="ComposerFrame" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="16" Padding="12">
           <DockPanel>
             <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <UniformGrid x:Name="AgentPickers" Columns="2" MaxWidth="548" HorizontalAlignment="Left">
+        <UniformGrid x:Name="AgentPickers" Columns="3" MaxWidth="768" HorizontalAlignment="Left">
           <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,0" Padding="1,0">
           <DockPanel>
             <CheckBox x:Name="ClaudeActive" Content="Claude Code" IsChecked="True" Foreground="#E8B4F1"
@@ -449,6 +479,17 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </ComboBox>
           </DockPanel>
           </Border>
+          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="5,0,0,0" Padding="1,0">
+            <DockPanel>
+              <CheckBox x:Name="GeminiActive" Content="Gemini" Foreground="#A6DDBA" Style="{StaticResource AgentToggle}"
+                        VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.Name="Incluir Gemini"
+                        ToolTip="Antigravity CLI com sua conta Google. No projeto, o Gemini pode consultar arquivos."/>
+              <ComboBox x:Name="Gemini" Style="{StaticResource ModelPicker}" SelectedIndex="0"
+                        AutomationProperties.Name="Modelo e esforço do Gemini">
+                <ComboBoxItem Content="Gemini 4 Carbon (Medium)" Tag="gemini-4-carbon-medium"/>
+              </ComboBox>
+            </DockPanel>
+          </Border>
         </UniformGrid>
             <WrapPanel x:Name="DraftFiles" Grid.Column="1" MaxWidth="184" Margin="5,0,0,0" Visibility="Collapsed"/>
             </Grid>
@@ -471,7 +512,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                     <CheckBox x:Name="ReadReplies" Content="Ler respostas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
                               Height="32" Margin="0,0,12,0" ToolTip="Lê em voz alta as próximas respostas com as vozes locais do Windows."/>
                     <CheckBox x:Name="FollowUp" Content="Incluir réplicas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
-                              Height="32" ToolTip="Só para este envio. Cada agente recebe mais uma chamada para comentar a resposta do outro."/>
+                              Height="32" ToolTip="Só para este envio. Cada agente recebe mais uma chamada para comentar as respostas dos colegas."/>
                   </StackPanel>
                 </WrapPanel>
                   <StackPanel Orientation="Horizontal" Height="32">
@@ -534,6 +575,52 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
       </StackPanel>
     </Border>
           </Grid>
+          <DockPanel x:Name="NativeHistoryPanel" Visibility="Collapsed" Margin="24,18,24,16">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+              <DockPanel Margin="0,0,0,10">
+                <Button x:Name="RefreshNativeHistory" DockPanel.Dock="Right" Content="↻ Atualizar histórico"
+                        Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+                <Button x:Name="BackToRoom" DockPanel.Dock="Left" Content="‹ Voltar à sala" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,10,0"/>
+                <TextBlock x:Name="NativeHistoryTitle" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              </DockPanel>
+              <TextBlock x:Name="NativeHistoryLocation" Foreground="#C3C6D4" TextTrimming="CharacterEllipsis"
+                         ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              <TextBlock x:Name="NativeHistoryStatus" Foreground="#9DA1B0" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+            <Border DockPanel.Dock="Bottom" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1"
+                    CornerRadius="14" Padding="10" Margin="0,10,0,0">
+              <DockPanel>
+                <Button x:Name="NativeSend" DockPanel.Dock="Right" Width="36" Height="36" Padding="0" Margin="8,0,0,0"
+                        VerticalAlignment="Center" AutomationProperties.Name="Enviar para a sessão original" ToolTip="Enviar para a sessão original">
+                  <Button.Tag><CornerRadius>20</CornerRadius></Button.Tag>
+                  <Path Data="M12,19 L12,5 M5,12 L12,5 L19,12" StrokeThickness="2.2" StrokeStartLineCap="Round"
+                        StrokeEndLineCap="Round" StrokeLineJoin="Round" Stroke="{Binding Foreground, ElementName=NativeSend}"/>
+                </Button>
+                <TextBox x:Name="NativeDraft" Background="Transparent" BorderThickness="0" Foreground="#E1E2EA"
+                         CaretBrush="#E1E2EA" Padding="4,7" MinHeight="42" MaxHeight="150" AcceptsReturn="True" TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto" MaxLength="12000" AutomationProperties.Name="Mensagem para a sessão original"
+                         ToolTip="Ctrl+Enter para enviar para a sessão original"/>
+              </DockPanel>
+            </Border>
+            <ListBox x:Name="NativeHistoryMessages" Background="Transparent" BorderThickness="0" Padding="0"
+                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Mensagens da sessão nativa">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="#1D1F26" CornerRadius="10" Padding="12,9" Margin="0,0,4,8" MaxWidth="768">
+                    <StackPanel>
+                      <TextBlock Text="{Binding label}" Foreground="#ACC6FF" FontWeight="SemiBold" FontSize="12"/>
+                      <TextBox Text="{Binding content, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True" BorderThickness="0"
+                               Background="Transparent" Foreground="#E1E2EA" Padding="0" Margin="0,6,0,0"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+          </Grid>
         </TabItem>
         <TabItem Header="Recursos do projeto" x:Name="WorkspaceTab"/>
       </TabControl>
@@ -589,11 +676,13 @@ $fontBase = [uri] ((Join-Path $PSScriptRoot 'Fonts') + '\')
 $window.FontFamily = [Windows.Media.FontFamily]::new($fontBase, './#Radio Canada Big')
 $window.Resources['HeadingFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Red Hat Text')
 $window.Resources['MonoFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Spline Sans Mono')
-foreach ($name in 'Claude','Codex','Empty','Timeline','Messages','Draft','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
+foreach ($name in 'Claude','Codex','Gemini','GeminiActive','Empty','Timeline','Messages','Draft','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
     'ChooseRoomFolder','ReloadApp','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
-    'SessionSidebar','SessionTree','NewSession','NewSubSession','RoomShell','ChatColumn','AgentPickers','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
+    'SessionSidebar','SessionTree','SessionSearch','NewSession','NewSubSession','RoomShell','ChatColumn','AgentPickers','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
     'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession',
-    'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed','AttachFile','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
+    'RoomBody','NativeHistoryPanel','NativeHistoryTitle','NativeHistoryLocation','NativeHistoryStatus','NativeHistoryMessages','BackToRoom','RefreshNativeHistory','NativeSend','NativeDraft',
+    'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed',
+    'GeminiActivity','GeminiActivityText','GeminiElapsed','AttachFile','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
     Set-Variable -Name $name -Value $window.FindName($name)
 }
 [void] $Sections.ApplyTemplate()
@@ -611,6 +700,7 @@ $effortLabels = @{ none = 'Sem esforço'; minimal = 'Mínimo'; low = 'Baixo'; me
 $activityViews = @{
     claude = @{ Panel = $ClaudeActivity; Text = $ClaudeActivityText; Elapsed = $ClaudeElapsed }
     codex = @{ Panel = $CodexActivity; Text = $CodexActivityText; Elapsed = $CodexElapsed }
+    gemini = @{ Panel = $GeminiActivity; Text = $GeminiActivityText; Elapsed = $GeminiElapsed }
 }
 
 function Get-RoomHistoryPath([string] $Folder) {
@@ -638,7 +728,7 @@ function Load-History {
 }
 
 function Refresh-Room {
-    $colors = @{ user = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF' }
+    $colors = @{ user = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF'; gemini = '#A6DDBA' }
     $rows = foreach ($message in $state.History) {
         [pscustomobject] @{
             Label = $message.label
@@ -671,18 +761,23 @@ function Add-Message($Role, $Label, $Content, $Attachments = @()) {
     else { [IO.File]::Move($tempPath, $historyPath) }
     $state.History = $next
     $state.Revision = $json
+    if ($state.ConversationId -and $window.WindowState -ne 'Minimized' -and $Sections.SelectedItem -eq $RoomTab) {
+        $id = $state.ConversationId
+        $null = Set-SessionSeen (Get-BridgeSessionKey $id) (Get-BridgeSessionUpdated $id)
+    }
     Refresh-Room
 }
 
 function Update-AgentActivity {
     $round = $state.Round
     $AgentActivity.Visibility = if ($round -and $round.Pending.Count) { 'Visible' } else { 'Collapsed' }
-    foreach ($agent in 'claude','codex') {
+    foreach ($agent in 'claude','codex','gemini') {
         $view = $activityViews[$agent]
         $pending = if ($round) { $round.Pending[$agent] }
         $view.Panel.Visibility = if ($pending) { 'Visible' } else { 'Collapsed' }
         if (!$pending) { continue }
-        $view.Text.Text = if ($round.Phase -eq 1) {
+        $view.Text.Text = if ($agent -eq 'gemini' -and $round.ProjectMode) { 'Consultando o projeto…' }
+        elseif ($round.Phase -eq 1) {
             if ($round.PermissionProfile -eq 'read-only') { 'Consultando o projeto…' }
             elseif ($round.ProjectMode -and ($round.NativeTools -or $round.Solo -or $agent -eq 'claude')) { 'Trabalhando no projeto…' }
             elseif ($round.ProjectMode) { 'Analisando o projeto…' }
@@ -696,27 +791,35 @@ function Update-AgentActivity {
 }
 
 function Show-Status {
-    $idle = !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording
+    $idle = !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn
     $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
     $claudeOn = [bool] $ClaudeActive.IsChecked
     $codexOn = [bool] $CodexActive.IsChecked
-    $both = $claudeOn -and $codexOn
-    $recipient = if ($claudeOn) { 'Claude Code' } elseif ($codexOn) { 'Codex' }
+    $geminiOn = [bool] $GeminiActive.IsChecked
+    $recipients = @(
+        if ($claudeOn) { 'Claude Code' }
+        if ($codexOn) { 'Codex' }
+        if ($geminiOn) { 'Gemini' }
+    )
+    $count = $recipients.Count
+    $recipient = $recipients | Select-Object -First 1
     $ClaudeActive.IsEnabled = $CodexActive.IsEnabled = $idle
     $Claude.IsEnabled = $modelsReady -and $claudeOn
     $Codex.IsEnabled = $modelsReady -and $codexOn
+    $GeminiActive.IsEnabled = $idle
+    $Gemini.IsEnabled = $modelsReady -and $geminiOn
     $ProjectMode.IsEnabled = $idle
     $PermissionProfile.IsEnabled = $idle
     $NativeTools.Visibility = if ($PermissionProfile.SelectedValue -eq 'default') { 'Visible' } else { 'Collapsed' }
     $NativeTools.IsEnabled = $idle -and [bool] $ProjectMode.IsChecked
-    $FollowUp.IsEnabled = $idle -and $both
+    $FollowUp.IsEnabled = $idle -and $count -gt 1
     $ClaudeEffort.IsEnabled = $Claude.IsEnabled -and $ClaudeEffort.Items.Count -gt 1
     $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
     $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob
     $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
     $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { 'Verificando conexão…' } else { 'Diagnóstico de conexão' }
-    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and [bool] $recipient
+    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and ($claudeOn -or $codexOn)
     $ConversationPicker.IsEnabled = $NewConversation.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $WorkspaceTab.IsEnabled = !$state.Reload
     $Draft.IsReadOnly = [bool] $state.Reload
@@ -726,8 +829,8 @@ function Show-Status {
     $ProjectBadgeText.Text = $RoomFolderPath.Text
     $ProjectBadge.ToolTip = $state.Workspace
     $RoomTitle.Text = if ($ConversationPicker.SelectedItem) { $ConversationPicker.SelectedItem.Content } else { 'Sala de conversa' }
-    $ContextParticipants.Text = if ($both) { '●  2 participantes selecionados' } elseif ($recipient) { "●  $recipient selecionado" } else { 'Nenhum participante selecionado' }
-    $Send.ToolTip = if ($both) { 'Enviar aos dois' }
+    $ContextParticipants.Text = if ($count -gt 1) { "●  $count participantes selecionados" } elseif ($recipient) { "●  $recipient selecionado" } else { 'Nenhum participante selecionado' }
+    $Send.ToolTip = if ($count -gt 1) { "Enviar a $count participantes" }
         elseif ($recipient) { "Enviar a $recipient" }
         else { 'Enviar' }
     [Windows.Automation.AutomationProperties]::SetName($Send, $Send.ToolTip)
@@ -748,16 +851,17 @@ function Show-Status {
         elseif ($state.RestoreEfforts -or $state.LegacyModels) { 'Restaurando os modelos e níveis de esforço…' }
         elseif (!$idle) { 'As respostas aparecem conforme ficam prontas.' }
         elseif (!$recipient) { 'Marque pelo menos um participante para enviar.' }
+        elseif ($ProjectMode.IsChecked -and $geminiOn) { 'Gemini participa em modo de consulta. Codex e Claude Code seguem as permissões escolhidas.' }
         elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'harness') { 'Cada agente usa as permissões do próprio harness. Se ele pedir autorização, o pedido aparece aqui.' }
         elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'read-only') { 'Os participantes podem consultar o projeto. Edições e escalonamentos ficam bloqueados.' }
         elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'review') { 'Ferramentas nativas. Os pedidos de autorização aparecem na sala.' }
         elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'workspace') { 'Ferramentas nativas com edição na pasta. Pedidos adicionais aparecem na sala.' }
         elseif ($ProjectMode.IsChecked -and $NativeTools.IsChecked) { 'Ferramentas nativas habilitadas. Pedidos de autorização aparecem na sala.' }
-        elseif (!$both -and $ProjectMode.IsChecked) { "$recipient pode trabalhar nos arquivos nesta rodada." }
-        elseif (!$both) { "Só $recipient responde nesta rodada." }
-        elseif ($FollowUp.IsChecked) { 'Até 4 chamadas: uma resposta e uma réplica por agente.' }
+        elseif ($count -eq 1 -and $ProjectMode.IsChecked) { "$recipient pode trabalhar nos arquivos nesta rodada." }
+        elseif ($count -eq 1) { "Só $recipient responde nesta rodada." }
+        elseif ($FollowUp.IsChecked) { "Até $($count * 2) chamadas, uma resposta e uma réplica por agente." }
         elseif ($ProjectMode.IsChecked) { 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.' }
-        else { 'Uma chamada por agente. Os dois respondem em paralelo.' }
+        else { 'Uma chamada por agente. As respostas chegam em paralelo.' }
     Update-AgentActivity
 }
 
@@ -773,7 +877,7 @@ function Select-RoomWorkspaceFolder([bool] $New) {
 }
 
 function Choose-RoomWorkspace([switch] $New) {
-    if ($state.Round -or $state.AttachmentJob -or $state.Reload -or $state.CompactJob -or $dashboardState.Job) { return }
+    if ($state.Round -or $state.AttachmentJob -or $state.Reload -or $state.CompactJob -or $state.NativeTurn -or $dashboardState.Job) { return }
     try {
         $selectedFolder = Select-RoomWorkspaceFolder ([bool] $New)
         if (!$selectedFolder) { return }
@@ -802,7 +906,7 @@ function Start-RoomCall($Request) {
     $start.RedirectStandardInput = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
     $process = [Diagnostics.Process]::Start($start)
-    $streaming = $Request.projectMode -and $Request.nativeTools
+    $streaming = $Request.action -eq 'native-send' -or ($Request.agent -ne 'gemini' -and $Request.projectMode -and $Request.nativeTools)
     $output = if ($streaming) { $process.StandardOutput.ReadLineAsync() } else { $process.StandardOutput.ReadToEndAsync() }
     $call = @{ Process = $process; Output = $output; Streaming = $streaming }
     $bytes = [Text.Encoding]::UTF8.GetBytes($payload + [Environment]::NewLine)
@@ -968,7 +1072,8 @@ function Receive-ModelCatalog {
     finally { $call.Process.Dispose() }
     $state.Models.claude = $catalog.claude.models
     $state.Models.codex = $catalog.codex.models
-    foreach ($pair in @(@{ Picker = $Claude; Result = $catalog.claude }, @{ Picker = $Codex; Result = $catalog.codex })) {
+    foreach ($pair in @(@{ Picker = $Claude; Result = $catalog.claude }, @{ Picker = $Codex; Result = $catalog.codex },
+                       @{ Picker = $Gemini; Result = $catalog.gemini })) {
         $picker = $pair.Picker
         $models = $pair.Result.models
         if (!$models) {
@@ -1044,9 +1149,8 @@ function Finish-Round {
     $state.LastDispatch = @{ Entries = $round.Dispatch.ToArray() }
     $round.Lock.Dispose()
     $state.Notice = if ($round.Errors.Count) { $round.Errors -join ' · ' }
-        elseif (!$round.Solo) { 'Os dois agentes responderam.' }
-        elseif ($round.Agents[0] -eq 'claude') { 'Claude Code respondeu.' }
-        else { 'Codex respondeu.' }
+        elseif (!$round.Solo) { "Os $($round.Agents.Count) participantes responderam." }
+        else { "$(($round[$round.Agents[0]].Label -split ' · ')[0]) respondeu." }
     if ($round.ProjectMode) {
         Update-ConcordReviewCard
         if (Test-ProjectToolsVisible) { Start-WorkspaceAction snapshot $null Snapshot -Quiet }
@@ -1157,7 +1261,7 @@ $AttachFile.Add_Click({
     } catch { $state.Notice = $_.Exception.Message }
     Show-Status
 })
-foreach ($toggle in $ClaudeActive, $CodexActive, $ProjectMode, $NativeTools, $FollowUp) {
+foreach ($toggle in $ClaudeActive, $CodexActive, $GeminiActive, $ProjectMode, $NativeTools, $FollowUp) {
     $toggle.Add_Checked({ $state.Notice = ''; Show-Status })
     $toggle.Add_Unchecked({ $state.Notice = ''; Show-Status })
 }
@@ -1175,6 +1279,7 @@ $Send.Add_Click({
     $agents = @(
         if ($ClaudeActive.IsChecked) { 'claude' }
         if ($CodexActive.IsChecked) { 'codex' }
+        if ($GeminiActive.IsChecked) { 'gemini' }
     )
     Update-EffortPicker 'claude' $Claude $ClaudeEffort
     Update-EffortPicker 'codex' $Codex $CodexEffort
@@ -1198,7 +1303,7 @@ $Send.Add_Click({
         PermissionLabel = if ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { 'Modo conversa' }
         Agents = $agents
         Solo = $agents.Count -eq 1
-        FollowUp = $agents.Count -eq 2 -and [bool] $FollowUp.IsChecked
+        FollowUp = $agents.Count -gt 1 -and [bool] $FollowUp.IsChecked
         Phase = 1
         Pending = @{}
         Sessions = @{}
@@ -1207,9 +1312,10 @@ $Send.Add_Click({
         Dispatch = [Collections.Generic.List[object]]::new()
         claude = @{ Label = "Claude Code · $($Claude.Text)"; Model = (Get-ModelId $Claude); Effort = $ClaudeEffort.SelectedValue }
         codex = @{ Label = "Codex · $($Codex.Text)"; Model = (Get-ModelId $Codex); Effort = $CodexEffort.SelectedValue }
+        gemini = @{ Label = "Gemini · $($Gemini.Text)"; Model = (Get-ModelId $Gemini) }
     }
     $state.Notice = ''
-    foreach ($agent in 'claude','codex') {
+    foreach ($agent in $agents) {
         $participant = $state.Round[$agent]
         if ($effortLabels.ContainsKey([string] $participant.Effort)) {
             $participant.Label += " · Esforço $($effortLabels[$participant.Effort].ToLowerInvariant())"
@@ -1241,6 +1347,8 @@ Load-History
 Refresh-Room
 Show-Status
 . (Join-Path $PSScriptRoot 'Concord Workspace.ps1')
+. (Join-Path $PSScriptRoot 'Session Sidebar.ps1')
+. (Join-Path $PSScriptRoot 'Native History.ps1')
 . (Join-Path $PSScriptRoot 'Concord Conversations.ps1')
 . (Join-Path $PSScriptRoot 'Concord Changes.ps1')
 . (Join-Path $PSScriptRoot 'Concord Diagnostics.ps1')
@@ -1248,6 +1356,7 @@ Show-Status
 . (Join-Path $PSScriptRoot 'Concord Compact.ps1')
 . (Join-Path $PSScriptRoot 'Concord Voice.ps1')
 $Sections.SelectedItem = $RoomTab
+Initialize-SessionSidebar
 if (!$TestMessage -and !$Preview -and !$TestCatalog) { Load-ConversationList $reloadData.conversationId }
 if ($reloadData) {
     foreach ($entry in $reloadData.drafts.PSObject.Properties) { $state.Drafts[$entry.Name] = [string] $entry.Value }
@@ -1314,6 +1423,9 @@ $ticker = [Windows.Threading.DispatcherTimer]::new()
 $ticker.Interval = [TimeSpan]::FromMilliseconds(150)
 $ticker.Add_Tick({
     if ($state.ApprovalOpen) { return }
+    Receive-NativeHistory
+    Receive-NativeTurn
+    Sync-OpenNativeHistory
     if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
     Receive-Participants; Receive-Attachments; Receive-ModelCatalog
     Complete-WorkspaceAction; Complete-AppReload; Complete-ConnectionDiagnostics; Complete-SessionCompaction
@@ -1321,13 +1433,14 @@ $ticker.Add_Tick({
 $autoRefresh = [Windows.Threading.DispatcherTimer]::new()
 $autoRefresh.Interval = [TimeSpan]::FromSeconds(10)
 $autoRefresh.Add_Tick({
+    Sync-SessionSidebar
     if ((Test-ProjectToolsVisible) -and $dashboardState.Data) {
         Start-WorkspaceAction snapshot $null Snapshot -Quiet
     }
 })
 $window.Add_Closing({
     if ($state.Reload) { $_.Cancel = $true; return }
-    if ($state.Round -or $state.AttachmentJob -or $state.CompactJob) {
+    if ($state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn) {
         $_.Cancel = $true
         $state.Notice = 'Aguarde a operação em andamento para fechar a sala.'
         Show-Status
@@ -1343,6 +1456,10 @@ $window.Add_Closing({
 $window.Add_Closed({
     $ticker.Stop()
     $autoRefresh.Stop()
+    foreach ($job in $nativeHistoryJobs.Values) {
+        if (!$job.Process.HasExited) { $job.Process.Kill() }
+        $job.Process.Dispose()
+    }
     if ($state.Recording) { Close-RoomMicrophone }
     Stop-RoomSpeech
     if ($state.Catalog) {
@@ -1361,6 +1478,7 @@ $window.Add_Closed({
     }
 })
 $window.Add_Loaded({
+    Sync-SessionSidebar
     try { $state.Catalog = Start-RoomCall @{ action = 'models'; directory = $directory } }
     catch {
         $state.Catalog = $null
