@@ -103,12 +103,16 @@ internal static class ConcordLauncher
         var start = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            Arguments = "-NoProfile -STA -WindowStyle Hidden -File \"" + script + "\"",
+            Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File \"" + script + "\"",
             WorkingDirectory = folder,
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
         };
+        var bundledNode = Path.GetFullPath(Path.Combine(folder, "..", "runtime"));
+        if (File.Exists(Path.Combine(bundledNode, "node.exe")))
+            start.EnvironmentVariables["PATH"] = bundledNode + Path.PathSeparator + start.EnvironmentVariables["PATH"];
+
         using (var app = Process.Start(start))
         {
             var elapsed = Stopwatch.StartNew();

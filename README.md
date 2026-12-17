@@ -20,6 +20,10 @@ One message asks for a name and tagline for an accessible UI library. Codex, Cla
 
 ## Quick start on Windows
 
+Download the Windows x64 preview installer from [GitHub Releases](https://github.com/gupolicarpo/harness-bridge/releases). It includes Node.js and the Bridge's dependencies and adds **Harness Bridge** to the Start menu. Install and sign in to each harness you want to use. The installer uses a per-user folder and leaves your local Bridge data in place when you uninstall.
+
+If you prefer to run from a source checkout, follow the steps below.
+
 Harness Bridge is available in English and Brazilian Portuguese. Use **English / Português** at the bottom of the sidebar to switch. On first launch the app follows your Windows display language if it is Portuguese and uses English otherwise. The app remembers your choice.
 
 1. Install [Node.js](https://nodejs.org/) 22.12 or later.
