@@ -205,6 +205,7 @@ $dashboardOperator = 'local-ui:operator'
 </Grid>
 '@
 
+Convert-BridgeMarkup $dashboardMarkup
 $dashboardView = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($dashboardMarkup))
 $WorkspaceTab.Content = $dashboardView
 $dashboardView.FindName('ProjectChanges').Add_Click({ Show-ConcordChanges $dashboardState.Root })
@@ -255,22 +256,22 @@ function Start-WorkspaceAction($Action, $Payload, $DestinationView, [switch] $Qu
         $bytes = [Text.Encoding]::UTF8.GetBytes($json)
         $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     } finally { $process.StandardInput.Close() }
-    if (!$Quiet) { $dashboardState.Notice = 'Consultando o Concord local…' }
+    if (!$Quiet) { $dashboardState.Notice = (Get-BridgeText 'Consultando o Concord local…') }
     Update-DashboardControls
 }
 
 function Fill-Workspace($Data) {
     $dashboardState.Data = $Data
-    $statusNames = @{queued='Na fila';sent='Enviada';delivered='Entregue';read='Lida';replied='Respondida';failed='Falhou';expired='Expirada'}
+    $statusNames = @{queued=(Get-BridgeText 'Na fila');sent=(Get-BridgeText 'Enviada');delivered=(Get-BridgeText 'Entregue');read=(Get-BridgeText 'Lida');replied=(Get-BridgeText 'Respondida');failed=(Get-BridgeText 'Falhou');expired=(Get-BridgeText 'Expirada')}
     $agents = foreach ($source in $Data.agents) {
-        $reach = if ($source.promptable) { 'Disponível' } else { 'Indisponível' }
+        $reach = if ($source.promptable) { (Get-BridgeText 'Disponível') } else { (Get-BridgeText 'Indisponível') }
         [pscustomobject] @{ Id = $source.id; Kind = $source.kind; Ready = [bool] $source.promptable; Reachability = $reach; Label = "$($source.id) · $reach" }
     }
     $messages = foreach ($source in @($Data.messages | Sort-Object createdAt -Descending)) {
         $status = $statusNames[$source.status]
         if (!$status) { $status = $source.status }
-        $sender = if ($source.senderAgentId -eq $dashboardOperator) { 'Você' } else { $source.senderAgentId }
-        $recipient = if ($source.recipientAgentId -eq $dashboardOperator) { 'Você' } else { $source.recipientAgentId }
+        $sender = if ($source.senderAgentId -eq $dashboardOperator) { (Get-BridgeText 'Você') } else { $source.senderAgentId }
+        $recipient = if ($source.recipientAgentId -eq $dashboardOperator) { (Get-BridgeText 'Você') } else { $source.recipientAgentId }
         $date = ([DateTimeOffset] $source.createdAt).LocalDateTime.ToString('dd/MM HH:mm')
         [pscustomobject] @{
             Id = $source.messageId; Recipient = $source.recipientAgentId
@@ -297,16 +298,16 @@ function Format-ConcordTask($Value) {
     $task = $Value.task
     if (!$task) { return (ConvertTo-Json -InputObject $Value -Depth 10) }
     $title = if ($task.title) { $task.title } else { $task.task_id }
-    $out = @($title, "Estado: $($task.status)  ·  Versão: $($task.version)")
+    $out = @($title, (Get-BridgeText 'Estado: {0}  ·  Versão: {1}' @(($task.status), ($task.version))))
     $files = @($task.expected_files | Where-Object { $_ })
     if (!$files.Count) { $files = @($task.expectedFiles | Where-Object { $_ }) }
-    if ($files.Count) { $out += @('', 'Arquivos reservados') + $files }
+    if ($files.Count) { $out += @('', (Get-BridgeText 'Arquivos reservados')) + $files }
     foreach ($section in @('updates','latest_handoff','pending_handoff','latest_review','ownership_history','overlaps','messages')) {
         $items = $Value.$section
         if ($items) {
-            $sectionNames = @{ updates='Notas e decisões';latest_handoff='Último repasse';pending_handoff='Repasse pendente'
-                latest_review='Evidências para revisão';ownership_history='Histórico de responsáveis'
-                overlaps='Sobreposições';messages='Mensagens da tarefa' }
+            $sectionNames = @{ updates=(Get-BridgeText 'Notas e decisões');latest_handoff=(Get-BridgeText 'Último repasse');pending_handoff=(Get-BridgeText 'Repasse pendente')
+                latest_review=(Get-BridgeText 'Evidências para revisão');ownership_history=(Get-BridgeText 'Histórico de responsáveis')
+                overlaps=(Get-BridgeText 'Sobreposições');messages=(Get-BridgeText 'Mensagens da tarefa') }
             $out += @('', $sectionNames[$section])
             foreach ($item in $items) {
                 if ($item.content) { $out += "$($item.kind): $($item.content)" }
@@ -326,43 +327,43 @@ function Complete-WorkspaceAction {
     try {
         $result = ConvertFrom-Json -InputObject $job.Output.Result
         if ($result.error) { throw $result.error }
-        if ($job.Process.ExitCode -ne 0) { throw 'O Concord não concluiu a operação.' }
+        if ($job.Process.ExitCode -ne 0) { throw (Get-BridgeText 'O Concord não concluiu a operação.') }
         switch ($job.Destination) {
             Snapshot {
                 Fill-Workspace $result
                 if (!$job.Quiet -or !$dashboardState.Notice -or $dashboardState.Notice -like '*ainda não tem*') {
-                    $dashboardState.Notice = "$(@($result.agents).Count) agentes · $(@($result.tasks).Count) tarefas · $(@($result.messages).Count) mensagens"
+                    $dashboardState.Notice = (Get-BridgeText '{0} agentes · {1} tarefas · {2} mensagens' @((@($result.agents).Count), (@($result.tasks).Count), (@($result.messages).Count)))
                 }
             }
             Message {
                 if ($DashMessageText.Text -ceq $job.Text) { $DashMessageText.Clear() }
-                $dashboardState.Notice = if ($result.data.delivery -eq 'queued') { 'Mensagem na fila.' } else { 'Mensagem enviada.' }
+                $dashboardState.Notice = if ($result.data.delivery -eq 'queued') { (Get-BridgeText 'Mensagem na fila.') } else { (Get-BridgeText 'Mensagem enviada.') }
                 $refresh = $true
             }
             Task {
                 $DashTaskDetail.Text = Format-ConcordTask $result.data
-                $dashboardState.Notice = 'Detalhes da tarefa atualizados.'
+                $dashboardState.Notice = (Get-BridgeText 'Detalhes da tarefa atualizados.')
             }
             Mutation {
                 $DashTaskDetail.Text = Format-ConcordTask $result.data
-                $dashboardState.Notice = 'Alteração registrada no Concord.'
+                $dashboardState.Notice = (Get-BridgeText 'Alteração registrada no Concord.')
                 $refresh = $true
             }
             Report {
                 $DashDiagnostics.Text = $result.text
-                $dashboardState.Notice = 'Relatório do projeto atualizado.'
+                $dashboardState.Notice = (Get-BridgeText 'Relatório do projeto atualizado.')
             }
             TaskReport {
                 $DashTaskDetail.Text = $result.text
-                $dashboardState.Notice = 'Relatório da tarefa atualizado.'
+                $dashboardState.Notice = (Get-BridgeText 'Relatório da tarefa atualizado.')
             }
             MessageDetails {
                 $formatted = Format-ConcordMessageDetails $result.data
-                Show-ConcordText 'Mensagens do projeto' $formatted
-                $dashboardState.Notice = 'Consulta concluída.'
+                Show-ConcordText (Get-BridgeText 'Mensagens do projeto') $formatted
+                $dashboardState.Notice = (Get-BridgeText 'Consulta concluída.')
             }
             Setup {
-                $dashboardState.Notice = 'Pasta preparada para o Concord local.'
+                $dashboardState.Notice = (Get-BridgeText 'Pasta preparada para o Concord local.')
                 $refresh = $true
             }
         }
@@ -379,7 +380,7 @@ function Format-ConcordMessageDetails($Result) {
         else { "$body" }
     }
     if ($lines) { return ($lines -join ([Environment]::NewLine + [Environment]::NewLine)) }
-    if ($Result.scope -eq 'search') { return 'Nenhum resultado para essa busca.' }
+    if ($Result.scope -eq 'search') { return (Get-BridgeText 'Nenhum resultado para essa busca.') }
     return (ConvertTo-Json -InputObject $Result -Depth 10)
 }
 
@@ -438,6 +439,9 @@ function Read-ConcordFields($Title, $Fields) {
             $control.ItemsSource = [string[]] $field.Choices
             $control.IsEditable = [bool] $field.Editable
             $control.SelectedIndex = 0
+        } elseif ($field.Secret) {
+            $control = [Windows.Controls.PasswordBox]::new()
+            $control.MaxLength = 512
         } else {
             $control = [Windows.Controls.TextBox]::new()
             $control.MinHeight = if ($field.Multiline) { 55 } else { 28 }
@@ -454,7 +458,10 @@ function Read-ConcordFields($Title, $Fields) {
     $form.Content = $layout
     if (!$form.ShowDialog()) { return }
     $values = @{}
-    foreach ($key in $inputs.Keys) { $values[$key] = $inputs[$key].Text.Trim() }
+    foreach ($key in $inputs.Keys) {
+        $inputControl = $inputs[$key]
+        $values[$key] = if ($inputControl -is [Windows.Controls.PasswordBox]) { $inputControl.Password.Trim() } else { $inputControl.Text.Trim() }
+    }
     return $values
 }
 
@@ -486,23 +493,23 @@ function Invoke-SelectedTaskAction {
     switch ($action) {
         { $_ -in 'handoff','review-packet' } { Start-WorkspaceAction $action @{task_id=$task.task_id} TaskReport; return }
         note {
-            $types = @{ 'Progresso'='progress'; 'Decisão'='decision'; 'Descoberta'='finding'; 'Bloqueio'='blocker'
-                'Pergunta'='question'; 'Resposta'='answer'; 'Intenção'='intent'; 'Suposição'='assumption' }
-            $entry = Read-ConcordFields 'Registrar nota' @(
-                @{Key='kind';Label='Tipo de nota';Choices=@('Progresso','Decisão','Descoberta','Bloqueio','Pergunta','Resposta','Intenção','Suposição')},
-                @{Key='body';Label='Nota';Multiline=$true}
+            $types = [ordered] @{ (Get-BridgeText 'Progresso')='progress'; (Get-BridgeText 'Decisão')='decision'; (Get-BridgeText 'Descoberta')='finding'; (Get-BridgeText 'Bloqueio')='blocker'
+                (Get-BridgeText 'Pergunta')='question'; (Get-BridgeText 'Resposta')='answer'; (Get-BridgeText 'Intenção')='intent'; (Get-BridgeText 'Suposição')='assumption' }
+            $entry = Read-ConcordFields (Get-BridgeText 'Registrar nota') @(
+                @{Key='kind';Label=(Get-BridgeText 'Tipo de nota');Choices=@($types.Keys)},
+                @{Key='body';Label=(Get-BridgeText 'Nota');Multiline=$true}
             )
             if ($entry -and $entry.body) { Start-WorkspaceAction update @{operation='record';task_id=$task.task_id;kind=$types[$entry.kind];content=$entry.body} Mutation }
             return
         }
         finish {
-            $states = @{ 'Concluída'='complete'; 'Pronta para revisão'='review_ready'; 'Evidência para repasse'='handoff'; 'Encerrada'='closed' }
-            $entry = Read-ConcordFields 'Registrar resultado' @(
-                @{Key='outcome';Label='Resultado';Choices=@('Concluída','Pronta para revisão','Evidência para repasse','Encerrada')},
-                @{Key='summary';Label='O que mudou';Multiline=$true},
-                @{Key='files';Label='Arquivos alterados, um por linha';Multiline=$true},
-                @{Key='tests';Label='Testes executados, um por linha';Multiline=$true},
-                @{Key='risks';Label='Riscos ou pendências, um por linha';Multiline=$true}
+            $states = [ordered] @{ (Get-BridgeText 'Concluída')='complete'; (Get-BridgeText 'Pronta para revisão')='review_ready'; (Get-BridgeText 'Evidência para repasse')='handoff'; (Get-BridgeText 'Encerrada')='closed' }
+            $entry = Read-ConcordFields (Get-BridgeText 'Registrar resultado') @(
+                @{Key='outcome';Label=(Get-BridgeText 'Resultado');Choices=@($states.Keys)},
+                @{Key='summary';Label=(Get-BridgeText 'O que mudou');Multiline=$true},
+                @{Key='files';Label=(Get-BridgeText 'Arquivos alterados, um por linha');Multiline=$true},
+                @{Key='tests';Label=(Get-BridgeText 'Testes executados, um por linha');Multiline=$true},
+                @{Key='risks';Label=(Get-BridgeText 'Riscos ou pendências, um por linha');Multiline=$true}
             )
             if (!$entry -or !$entry.summary) { return }
             $payload.outcome = $states[$entry.outcome]
@@ -517,11 +524,11 @@ function Invoke-SelectedTaskAction {
     $payload.action = $action
     $fields = @()
     if ($action -in 'assign','reassign','offer') {
-        $fields += @{ Key='to'; Label='Agente de destino'; Choices=@($dashboardState.Data.agents.id); Editable=$true }
+        $fields += @{ Key='to'; Label=(Get-BridgeText 'Agente de destino'); Choices=@($dashboardState.Data.agents.id); Editable=$true }
     }
     if ($action -eq 'offer') {
-        $fields += @{ Key='summary'; Label='O que mudou'; Multiline=$true }
-        $fields += @{ Key='next'; Label='Próximos passos'; Multiline=$true }
+        $fields += @{ Key='summary'; Label=(Get-BridgeText 'O que mudou'); Multiline=$true }
+        $fields += @{ Key='next'; Label=(Get-BridgeText 'Próximos passos'); Multiline=$true }
     }
     $fields += @{ Key='reason'; Label='Motivo' }
     $entry = Read-ConcordFields $DashTaskAction.Text $fields
@@ -553,7 +560,7 @@ $DashThreadConcord.Add_Click({
     if ($DashInbox.SelectedItem) { Start-WorkspaceAction thread @{message_id=$DashInbox.SelectedItem.Id} MessageDetails }
 })
 $DashFindConcord.Add_Click({
-    $entry = Read-ConcordFields 'Buscar no projeto' @(@{Key='term';Label='Palavra ou frase em mensagens, decisões ou repasses'})
+    $entry = Read-ConcordFields (Get-BridgeText 'Buscar no projeto') @(@{Key='term';Label=(Get-BridgeText 'Palavra ou frase em mensagens, decisões ou repasses')})
     if ($entry -and $entry.term) { Start-WorkspaceAction search @{query=$entry.term} MessageDetails }
 })
 $DashMessageText.Add_TextChanged({ Update-DashboardControls })
@@ -561,10 +568,10 @@ $DashDestination.Add_SelectionChanged({ Update-DashboardControls })
 $DashInbox.Add_SelectionChanged({ Update-DashboardControls })
 $DashTasks.Add_SelectionChanged({ Update-DashboardControls })
 $DashNewTask.Add_Click({
-    $entry = Read-ConcordFields 'Nova tarefa' @(
-        @{ Key='id'; Label='Identificador da tarefa (ex.: revisar-docs)' },
-        @{ Key='title'; Label='Título' },
-        @{ Key='files'; Label='Arquivos a reservar, um por linha'; Multiline=$true }
+    $entry = Read-ConcordFields (Get-BridgeText 'Nova tarefa') @(
+        @{ Key='id'; Label=(Get-BridgeText 'Identificador da tarefa (ex.: revisar-docs)') },
+        @{ Key='title'; Label=(Get-BridgeText 'Título') },
+        @{ Key='files'; Label=(Get-BridgeText 'Arquivos a reservar, um por linha'); Multiline=$true }
     )
     if ($entry -and $entry.id -and $entry.title) {
         Start-WorkspaceAction start @{
@@ -579,7 +586,7 @@ $DashAdapters.Add_Click({ Start-WorkspaceAction adapters $null Report })
 $DashDoctor.Add_Click({ Start-WorkspaceAction doctor $null Report })
 $DashExport.Add_Click({ Start-WorkspaceAction export $null Report })
 $DashCheckClaims.Add_Click({
-    $entry = Read-ConcordFields 'Checar reserva de arquivos' @(@{Key='files';Label='Caminhos no projeto, um por linha';Multiline=$true})
+    $entry = Read-ConcordFields (Get-BridgeText 'Checar reserva de arquivos') @(@{Key='files';Label=(Get-BridgeText 'Caminhos no projeto, um por linha');Multiline=$true})
     if ($entry -and $entry.files) { Start-WorkspaceAction check @{files=@(Split-ConcordLines $entry.files)} Report }
 })
 Update-DashboardControls

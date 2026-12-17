@@ -1,11 +1,13 @@
 import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { claudeNative, codexNative } from './Concord Native.mjs';
 import { nativeHistory } from './Native History.mjs';
+import { deepSeekReply } from './DeepSeek Room.mjs';
 
 const exec = promisify(execFile);
 const environment = { ...process.env };
@@ -30,6 +32,16 @@ function antigravityEnvironment() {
 }
 
 const antigravityAccount = { modelProvider: '', useG1Credits: false };
+
+async function qwenRuntime() {
+  const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+  const root = join(local, 'Qwen Code Desktop', 'runtime', 'qwen-code');
+  const executable = join(root, 'node', 'node.exe');
+  const cli = join(root, 'lib', 'cli-entry.js');
+  try { await Promise.all([access(executable), access(cli)]); }
+  catch { throw new Error('Instale o Qwen Code Desktop para usar o Qwen na sala.'); }
+  return { executable, cli };
+}
 
 async function checkAntigravityLogin(options) {
   const { stdout, stderr } = await exec('agy.exe', ['login', '--status'], {
@@ -381,7 +393,7 @@ async function localMcp(workspace, agent, round) {
 }
 
 async function ask({ agent, model, effort, transcript, recent, session, remember, directory, workspace, projectMode = false, nativeTools = false, permissionProfile = 'default', round, phase, solo = false }, trace, approve) {
-  if (!['claude', 'codex', 'gemini'].includes(agent)) throw new Error('Participante não reconhecido.');
+  if (!['claude', 'codex', 'gemini', 'qwen', 'deepseek'].includes(agent)) throw new Error('Participante não reconhecido.');
   if (phase !== 1 && phase !== 2) throw new Error('Passagem da conversa inválida.');
   if (typeof model !== 'string' || !modelId.test(model)) throw new Error('Escolha um modelo ou digite seu identificador.');
   if (effort != null && (typeof effort !== 'string' || !effortId.test(effort)
@@ -405,14 +417,49 @@ async function ask({ agent, model, effort, transcript, recent, session, remember
     throw new Error('Perfil de permissões inválido.');
   }
   const readOnly = permissionProfile === 'read-only';
-  const native = agent !== 'gemini' && projectMode && !readOnly && nativeTools === true;
-  const canEdit = agent !== 'gemini' && projectMode && !readOnly && (native || solo || (phase === 1 ? agent === 'claude' : agent === 'codex'));
+  const supportsEdit = agent === 'claude' || agent === 'codex';
+  const native = supportsEdit && projectMode && !readOnly && nativeTools === true;
+  const canEdit = supportsEdit && projectMode && !readOnly && (native || solo || (phase === 1 ? agent === 'claude' : agent === 'codex'));
   const mcp = canEdit ? await localMcp(cwd, agent, round) : null;
   const resume = remember && typeof session === 'string' && sessionId.test(session) && Array.isArray(recent);
   const responseTimeout = projectMode ? 540_000 : 180_000;
   async function prepareInput(resumed) {
     const { history, images } = await attachmentContext(resumed ? recent : transcript, directory);
     return { prompt: roomPrompt(history, agent, projectMode, phase, canEdit, mcp, round, resumed, solo, native), images };
+  }
+  if (agent === 'deepseek') {
+    trace.attempts++;
+    return deepSeekReply({ model, effort, session: resume ? session : null, prepareInput, options, timeout: responseTimeout });
+  }
+  if (agent === 'qwen') {
+    const { executable, cli } = await qwenRuntime();
+    const args = [cli, '--output-format', 'json', '--approval-mode', 'plan', '--advisor', 'off'];
+    if (model !== 'qwen-configured') args.push('--model', model);
+    if (!projectMode) args.push('--max-tool-calls', '0');
+    if (!remember) args.push('--chat-recording=false');
+    if (resume) args.push('--resume', session);
+    const { prompt, images } = await prepareInput(resume);
+    const input = images.length ? prompt + '\nNesta integração você recebe apenas a parte textual dos anexos. Avise se precisar ver as imagens.' : prompt;
+    trace.attempts++;
+    let output;
+    try { output = await run(executable, args, input, options, responseTimeout); }
+    catch (error) {
+      if (/401|unauthorized|authentication|api[ _-]?key|credencial/i.test(error.message)) {
+        throw new Error('Confira a chave em Settings → Models no Qwen Code Desktop. Para créditos do Token Plan, selecione Token Plan como provedor.');
+      }
+      if (/429|quota|rate.limit/i.test(error.message)) {
+        throw new Error('O Qwen Code atingiu um limite. Confira os créditos e os limites do plano.');
+      }
+      if (/tempo de resposta/.test(error.message)) throw error;
+      throw new Error('O Qwen Code não concluiu o envio. Confira o modelo e a autenticação no Qwen Code.');
+    }
+    let result;
+    try { result = JSON.parse(output).findLast(event => event.type === 'result'); }
+    catch { throw new Error('O Qwen Code retornou uma resposta em formato inesperado.'); }
+    if (result?.subtype !== 'success' || typeof result.result !== 'string' || !result.result.trim()) {
+      throw new Error('O Qwen Code encerrou a rodada sem resposta.');
+    }
+    return { reply: result.result.trim(), session: result.session_id };
   }
   if (agent === 'gemini') {
     await checkAntigravityLogin(authOptions);
@@ -652,7 +699,7 @@ try {
       break;
     default:
       trace = { attempts: 0 };
-      if (request.agent !== 'gemini' && request.projectMode && request.nativeTools === true) void receiveApprovals();
+      if (['claude', 'codex'].includes(request.agent) && request.projectMode && request.nativeTools === true) void receiveApprovals();
       result = await ask(request, trace, approve);
   }
   process.stdout.write(JSON.stringify({ ...result, ...trace }) + '\n');

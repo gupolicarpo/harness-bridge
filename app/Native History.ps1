@@ -12,8 +12,8 @@ function Show-NativeFolder([string] $Agent) {
     $matchingSessions = @($result.sessions | Where-Object { $_ -and (Test-SessionSearch $_.title $_.cwd) })
     $searching = [bool] $SessionSearch.Text.Trim()
     $status = if ($result.error) { $result.error }
-        elseif (!$result) { 'Carregando sessões…' }
-        elseif (!$matchingSessions.Count) { if ($searching) { 'Nenhum resultado' } else { 'Nenhuma sessão recente' } }
+        elseif (!$result) { (Get-BridgeText 'Carregando sessões…') }
+        elseif (!$matchingSessions.Count) { if ($searching) { (Get-BridgeText 'Nenhum resultado') } else { (Get-BridgeText 'Nenhuma sessão recente') } }
     $rows = foreach ($session in $matchingSessions) {
         $key = "${Agent}:$($session.id)"
         [pscustomobject] @{ Session = $session; Key = $key; Pinned = $sidebar.pinned.ContainsKey($key)
@@ -32,7 +32,7 @@ function Show-NativeFolder([string] $Agent) {
                 $tag = @{ NativeAgent = $Agent; Id = $session.id; Title = $session.title; Folder = $session.cwd }
                 New-SessionNode $session.title $tag $session.cwd $row.Key $row.Unread
             }
-            if (!$searching) { New-SessionNode '↻ Atualizar sessões' @{ NativeAgent = $Agent; Refresh = $true } }
+            if (!$searching) { New-SessionNode (Get-BridgeText '↻ Atualizar sessões') @{ NativeAgent = $Agent; Refresh = $true } }
         )
         $nativeFolderSignatures[$Agent] = $signature
         if ($state.NativeHistory -and $state.NativeHistory.NativeAgent -eq $Agent) {
@@ -62,7 +62,7 @@ function Start-NativeHistoryRead([string] $Agent, $Session = $null, [switch] $Qu
             $info = $nativeFolderResults[$Agent].sessions | Where-Object id -eq $Session.Id | Select-Object -First 1
             $nativeHistoryJobs[$key].Updated = [long] $info.updated
         }
-        if ($Session -and !$Quiet) { $NativeHistoryStatus.Text = 'Lendo o histórico local…' }
+        if ($Session -and !$Quiet) { $NativeHistoryStatus.Text = (Get-BridgeText 'Lendo o histórico local…') }
     } catch {
         if ($Session) {
             if (!$Quiet -or !$state.NativeHistoryPayload) { $NativeHistoryStatus.Text = $_.Exception.Message }
@@ -138,7 +138,7 @@ function Receive-NativeHistory {
         if (!$job.Process.HasExited -or !$job.Output.IsCompleted) { continue }
         $nativeHistoryJobs.Remove($key)
         try { $result = ConvertFrom-Json -InputObject $job.Output.Result }
-        catch { $result = @{ error = 'O harness não retornou um histórico legível.' } }
+        catch { $result = @{ error = (Get-BridgeText 'O harness não retornou um histórico legível.') } }
         finally { $job.Process.Dispose() }
         if ($key -ne 'history') {
             if (!$result.error -or !$nativeFolderResults[$key].sessions) { $nativeFolderResults[$key] = $result }
@@ -159,9 +159,12 @@ function Receive-NativeHistory {
         if ($job.Quiet -and $payload -ceq $state.NativeHistoryPayload) { continue }
         $state.NativeHistoryPayload = $payload
         $entries = @($result.messages | Where-Object { $_ })
+        foreach ($entry in $entries) {
+            if ($entry.role -eq 'user') { $entry.label = Get-BridgeText 'Você' }
+        }
         $NativeHistoryMessages.ItemsSource = [object[]] $entries
-        $NativeHistoryStatus.Text = 'Sessão original · Atualização automática · Ctrl+Enter para enviar'
-        if (!$entries.Count) { $NativeHistoryStatus.Text = 'Aguardando mensagens de texto · Atualização automática' }
+        $NativeHistoryStatus.Text = (Get-BridgeText 'Sessão original · Atualização automática · Ctrl+Enter para enviar')
+        if (!$entries.Count) { $NativeHistoryStatus.Text = (Get-BridgeText 'Aguardando mensagens de texto · Atualização automática') }
         if ($entries.Count) { $NativeHistoryMessages.ScrollIntoView($entries[-1]) }
     }
 }
@@ -185,10 +188,10 @@ function Start-NativeTurn {
             directory = $directory; message = $message
         }
         $state.NativeTurn.Lock = $lock
-        $NativeHistoryStatus.Text = "$($nativeLabels[$session.NativeAgent]) está trabalhando…"
+        $NativeHistoryStatus.Text = (Get-BridgeText '{0} está trabalhando…' @(($nativeLabels[$session.NativeAgent])))
     } catch {
         if ($lock) { $lock.Dispose() }
-        $NativeHistoryStatus.Text = "Não foi possível iniciar o envio. $($_.Exception.Message)"
+        $NativeHistoryStatus.Text = (Get-BridgeText 'Não foi possível iniciar o envio. {0}' @(($_.Exception.Message)))
     }
     Update-NativeComposer
     Show-Status
@@ -204,9 +207,9 @@ function Receive-NativeTurn {
         if ($job.Output -or !$job.Process.HasExited) { return }
         $finished = $true
         if ($job.Result.error) { throw $job.Result.error }
-        if (!$job.Result.reply -or $job.Result.session -ne $session.Id) { throw 'O harness não confirmou a resposta na sessão original.' }
+        if (!$job.Result.reply -or $job.Result.session -ne $session.Id) { throw (Get-BridgeText 'O harness não confirmou a resposta na sessão original.') }
         $reply = [pscustomobject] @{ label = $nativeLabels[$session.NativeAgent]; content = $job.Result.reply }
-        $question = [pscustomobject] @{ label = 'Você'; content = $NativeDraft.Text.Trim() }
+        $question = [pscustomobject] @{ label = (Get-BridgeText 'Você'); content = $NativeDraft.Text.Trim() }
         $NativeHistoryMessages.ItemsSource = [object[]] @(@($NativeHistoryMessages.ItemsSource | Where-Object { $_ }) + $question + $reply)
         $NativeHistoryMessages.ScrollIntoView($reply)
         $NativeDraft.Clear()
@@ -214,7 +217,7 @@ function Receive-NativeTurn {
         Start-NativeHistoryRead $session.NativeAgent $session
     } catch {
         $finished = $true
-        $NativeHistoryStatus.Text = "$($_.Exception.Message) Atualize o histórico antes de tentar novamente."
+        $NativeHistoryStatus.Text = (Get-BridgeText '{0} Atualize o histórico antes de tentar novamente.' @(($_.Exception.Message)))
         if (!$job.Process.HasExited) { $job.Process.Kill() }
     } finally {
         if ($finished) {

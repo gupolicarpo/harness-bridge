@@ -2,7 +2,7 @@
     if (!$CompactSession.IsEnabled) { return $false }
     try { $lock = Open-RoomOperationLock }
     catch {
-        $state.Notice = 'Outra janela está usando esta sala. Aguarde a resposta.'
+        $state.Notice = (Get-BridgeText 'Outra janela está usando esta sala. Aguarde a resposta.')
         Show-Status
         return $false
     }
@@ -34,7 +34,7 @@
         } else {
             $lock.Dispose()
             $state.Notice = if ($job.Errors.Count) { $job.Errors -join ' · ' }
-                else { 'Envie uma mensagem para criar uma sessão que possa ser compactada.' }
+                else { (Get-BridgeText 'Envie uma mensagem para criar uma sessão que possa ser compactada.') }
         }
         Show-Status
     }
@@ -51,7 +51,7 @@ function Complete-SessionCompaction {
         try {
             $result = ConvertFrom-Json -InputObject $call.Output.Result
             if ($result.error) { throw $result.error }
-            if (!$result.compacted) { throw 'O harness não confirmou a compactação.' }
+            if (!$result.compacted) { throw (Get-BridgeText 'O harness não confirmou a compactação.') }
             $job.Completed.Add($label)
         } catch { $job.Errors.Add("$label · $($_.Exception.Message)") }
         finally { $call.Process.Dispose() }
@@ -60,7 +60,7 @@ function Complete-SessionCompaction {
     $state.CompactJob = $null
     $job.Lock.Dispose()
     $notices = @(
-        if ($job.Completed.Count) { "Contexto compactado em $($job.Completed -join ' e ')." }
+        if ($job.Completed.Count) { (Get-BridgeText 'Contexto compactado em {0}.' @(($job.Completed -join ' e '))) }
         $job.Errors
     )
     $state.Notice = $notices -join ' '

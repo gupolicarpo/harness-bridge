@@ -21,24 +21,24 @@
 
 function Read-ConcordChanges([string] $Folder) {
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
-    if (!$git) { return @{ Notice = 'O Git precisa estar instalado para mostrar as alterações.' } }
+    if (!$git) { return @{ Notice = (Get-BridgeText 'O Git precisa estar instalado para mostrar as alterações.') } }
     $inside = Invoke-ConcordGit $git.Source $Folder 'rev-parse --is-inside-work-tree'
     if ($inside.Code -ne 0 -or $inside.Lines[0] -ne 'true') {
-        return @{ Notice = 'A pasta selecionada precisa fazer parte de um repositório Git.' }
+        return @{ Notice = (Get-BridgeText 'A pasta selecionada precisa fazer parte de um repositório Git.') }
     }
     $result = Invoke-ConcordGit $git.Source $Folder 'status --short --untracked-files=all -- .'
-    if ($result.Code -ne 0) { return @{ Notice = 'O Git não conseguiu ler o estado desta pasta.' } }
+    if ($result.Code -ne 0) { return @{ Notice = (Get-BridgeText 'O Git não conseguiu ler o estado desta pasta.') } }
     $status = $result.Lines
     $head = Invoke-ConcordGit $git.Source $Folder 'rev-parse --verify --quiet HEAD'
     $baseline = if ($head.Code -eq 0) { 'HEAD' } else { '--cached' }
     $result = Invoke-ConcordGit $git.Source $Folder "diff --no-color --no-ext-diff --no-textconv --no-relative $baseline -- ."
-    if ($result.Code -ne 0) { return @{ Notice = 'O Git não conseguiu ler as diferenças nesta pasta.' } }
+    if ($result.Code -ne 0) { return @{ Notice = (Get-BridgeText 'O Git não conseguiu ler as diferenças nesta pasta.') } }
     $patch = $result.Lines
-    $notice = if (!$status.Count) { 'Nenhuma alteração no Git nesta pasta.' }
-        elseif (!$patch.Count) { 'Os arquivos listados ainda não têm diferenças registradas pelo Git.' }
-        elseif ($status -match '^\?\? ') { 'Arquivos com ?? são novos e aparecem na lista.' }
-        elseif ($head.Code -ne 0) { 'Alterações preparadas para o primeiro commit.' }
-        else { 'Alterações locais em relação ao último commit.' }
+    $notice = if (!$status.Count) { (Get-BridgeText 'Nenhuma alteração no Git nesta pasta.') }
+        elseif (!$patch.Count) { (Get-BridgeText 'Os arquivos listados ainda não têm diferenças registradas pelo Git.') }
+        elseif ($status -match '^\?\? ') { (Get-BridgeText 'Arquivos com ?? são novos e aparecem na lista.') }
+        elseif ($head.Code -ne 0) { (Get-BridgeText 'Alterações preparadas para o primeiro commit.') }
+        else { (Get-BridgeText 'Alterações locais em relação ao último commit.') }
     $add = @($patch -cmatch '^\+(?!\+\+ )').Count
     $remove = @($patch -cmatch '^-(?!-- )').Count
     return @{ Status = $status; Patch = $patch; Notice = $notice; Add = $add; Remove = $remove }
@@ -189,20 +189,21 @@ function New-ConcordChangesWindow([string] $Folder) {
   </Grid>
 </Window>
 '@
+    Convert-BridgeMarkup $changesMarkup
     $form = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($changesMarkup))
     $form.FontFamily = $window.FontFamily
     $form.Resources['ReviewMono'] = $window.Resources['MonoFont']
     $changes = Read-ConcordChanges $Folder
     $form.FindName('ChangesPath').Text = $Folder
     $form.FindName('ChangesPath').ToolTip = $Folder
-    $form.FindName('FilesHeading').Text = "Alterações do projeto · $($changes.Status.Count) arquivo(s)"
+    $form.FindName('FilesHeading').Text = (Get-BridgeText 'Alterações do projeto · {0} arquivo(s)' @(($changes.Status.Count)))
     $form.FindName('FilesStatus').Text = ($changes.Status | Select-Object -First 500) -join "`n"
     if ($changes.Patch.Count) {
         $form.FindName('AddedLines').Text = "+$($changes.Add)"
         $form.FindName('RemovedLines').Text = "−$($changes.Remove)"
     }
     $notice = $changes.Notice
-    if ($changes.Patch.Count -gt 1500 -or $changes.Status.Count -gt 500) { $notice += ' A visualização mostra apenas o início da lista ou do diff.' }
+    if ($changes.Patch.Count -gt 1500 -or $changes.Status.Count -gt 500) { $notice += (Get-BridgeText ' A visualização mostra apenas o início da lista ou do diff.') }
     $form.FindName('ChangesNotice').Text = $notice
     $sections = [Collections.Generic.List[object]]::new()
     $part = [Collections.Generic.List[string]]::new()
@@ -232,7 +233,7 @@ function New-ConcordChangesWindow([string] $Folder) {
     $render = {
         $file = $fileList.SelectedItem
         $split.ItemsSource = $file.Columns
-        $fileTitle.Text = if ($file) { $file.Name } else { 'Diferenças no Git' }
+        $fileTitle.Text = if ($file) { $file.Name } else { (Get-BridgeText 'Diferenças no Git') }
         $showSplit = $file -and $radio.IsChecked -and $file.Columns.Count
         $split.Visibility = if ($showSplit) { 'Visible' } else { 'Collapsed' }
         $unified.Visibility = if ($showSplit) { 'Collapsed' } else { 'Visible' }
@@ -268,7 +269,7 @@ function Show-ConcordChanges([string] $Folder) {
         $form = New-ConcordChangesWindow $Folder
         $form.Owner = $window
         $null = $form.ShowDialog()
-    } catch { Show-ConcordText 'Ver alterações' $_.Exception.Message }
+    } catch { Show-ConcordText (Get-BridgeText 'Ver alterações') $_.Exception.Message }
 }
 
 function Update-ConcordReviewCard {
@@ -278,7 +279,7 @@ function Update-ConcordReviewCard {
         $ProjectReviewCard.Visibility = 'Collapsed'
         return
     }
-    $ReviewCardTitle.Text = "Alterações do projeto · $($changes.Status.Count) arquivo(s)"
+    $ReviewCardTitle.Text = (Get-BridgeText 'Alterações do projeto · {0} arquivo(s)' @(($changes.Status.Count)))
     $ReviewCardFiles.ItemsSource = @($changes.Status | Select-Object -First 4)
     $ProjectReviewCard.Visibility = 'Visible'
     $Timeline.UpdateLayout()

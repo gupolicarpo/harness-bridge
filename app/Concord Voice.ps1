@@ -36,7 +36,7 @@ function Complete-RoomRecording {
         $state.AttachmentJob.VoicePath = $path
     } catch {
         [IO.File]::Delete($path)
-        $state.Notice = "Não foi possível preparar a gravação. $($_.Exception.Message)"
+        $state.Notice = (Get-BridgeText 'Não foi possível preparar a gravação. {0}' @(($_.Exception.Message)))
     } finally { Close-RoomMicrophone; Show-Status }
 }
 
@@ -67,11 +67,11 @@ function Read-RoomReply([string] $Role, [string] $Content) {
             }
             $state.SpeechVoices[$Role] = $state.Speech.Voice
         } else { $state.Speech.Voice = $state.SpeechVoices[$Role] }
-        $label = switch ($Role) { claude { 'Claude' } gemini { 'Gemini' } default { 'Codex' } }
+        $label = switch ($Role) { claude { 'Claude' } gemini { 'Gemini' } qwen { 'Qwen Code' } deepseek { 'DeepSeek' } default { 'Codex' } }
         [void] $state.Speech.Speak("$label. $Content", 17)
     } catch {
         $ReadReplies.IsChecked = $false
-        $ReadReplies.ToolTip = "Não foi possível ler a resposta em voz alta. $($_.Exception.Message)"
+        $ReadReplies.ToolTip = (Get-BridgeText 'Não foi possível ler a resposta em voz alta. {0}' @(($_.Exception.Message)))
     }
 }
 
@@ -86,7 +86,7 @@ $VoiceInput.Add_Click({
         $state.Recording = [Diagnostics.Stopwatch]::StartNew()
     } catch {
         Close-RoomMicrophone
-        $state.Notice = "Não foi possível abrir o microfone. Confira o acesso no Windows. $($_.Exception.Message)"
+        $state.Notice = (Get-BridgeText 'Não foi possível abrir o microfone. Confira o acesso no Windows. {0}' @(($_.Exception.Message)))
     }
     Show-Status
 })
@@ -94,7 +94,7 @@ $ReadReplies.Add_Unchecked({ Stop-RoomSpeech })
 $window.Add_PreviewKeyDown({
     if ($_.Key -eq 'Escape' -and $state.Recording) {
         Close-RoomMicrophone
-        $state.Notice = 'Gravação descartada.'
+        $state.Notice = (Get-BridgeText 'Gravação descartada.')
         $_.Handled = $true
         Show-Status
     }

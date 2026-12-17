@@ -1,7 +1,7 @@
 ﻿function Show-RoomApproval($Label, $Request) {
     $form = [Windows.Window]::new()
     $form.Owner = $window
-    $form.Title = "Autorização · $Label"
+    $form.Title = (Get-BridgeText 'Autorização · {0}' @($Label))
     $form.Width = 680
     $form.Height = 470
     $form.WindowStartupLocation = 'CenterOwner'
@@ -12,11 +12,11 @@
     $buttons.Orientation = 'Horizontal'
     $buttons.HorizontalAlignment = 'Right'
     [Windows.Controls.DockPanel]::SetDock($buttons, 'Bottom')
-    foreach ($labelText in 'Recusar','Autorizar uma vez') {
+    foreach ($labelText in (Get-BridgeText 'Recusar'),(Get-BridgeText 'Autorizar uma vez')) {
         $button = [Windows.Controls.Button]::new()
         $button.Content = $labelText
         $button.Margin = [Windows.Thickness]::new(8,12,0,0)
-        if ($labelText -eq 'Recusar') { $button.IsCancel = $true }
+        if ($labelText -eq (Get-BridgeText 'Recusar')) { $button.IsCancel = $true }
         else { $button.Add_Click({ $form.DialogResult = $true }.GetNewClosure()) }
         $null = $buttons.Children.Add($button)
     }

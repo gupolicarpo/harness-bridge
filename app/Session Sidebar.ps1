@@ -5,7 +5,7 @@ $sidebar = @{ since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); pinned 
 function Save-SessionSidebar {
     try { Write-ConversationFile $sidebarPath (ConvertTo-Json $sidebar -Depth 4 -Compress) }
     catch {
-        $state.Notice = 'Não foi possível salvar as preferências da barra lateral.'
+        $state.Notice = (Get-BridgeText 'Não foi possível salvar as preferências da barra lateral.')
         Show-Status
     }
 }
@@ -67,18 +67,18 @@ function New-SessionNode([string] $Title, $Tag = $null, [string] $Folder = '', [
         $color = if ($Unread) { '#FADC69' } else { '#AEC6FF' }
         $dot.Foreground = [Windows.Media.BrushConverter]::new().ConvertFromString($color)
         $label.Inlines.Add($dot)
-        if ($Unread) { $name += ', não lida' }
-        $status = if ($Unread) { 'Não lida' } else { 'Lida' }
+        if ($Unread) { $name += (Get-BridgeText ', não lida') }
+        $status = if ($Unread) { (Get-BridgeText 'Não lida') } else { (Get-BridgeText 'Lida') }
         $item.ToolTip += "`n$status"
         [Windows.Automation.AutomationProperties]::SetHelpText($item, $status)
     }
     $label.Inlines.Add([Windows.Documents.Run]::new($Title))
     [Windows.Automation.AutomationProperties]::SetName($item, $name)
     if ($Key) {
-        $item.ToolTip += "`nClique com o botão direito para fixar ou desafixar."
+        $item.ToolTip += (Get-BridgeText "`nClique com o botão direito para fixar ou desafixar.")
         $menu = [Windows.Controls.ContextMenu]::new()
         $action = [Windows.Controls.MenuItem]::new()
-        $action.Header = if ($sidebar.pinned.ContainsKey($Key)) { 'Desafixar conversa' } else { 'Fixar conversa' }
+        $action.Header = if ($sidebar.pinned.ContainsKey($Key)) { (Get-BridgeText 'Desafixar conversa') } else { (Get-BridgeText 'Fixar conversa') }
         $action.Tag = $Key
         $action.Add_Click({
             $key = [string] $this.Tag

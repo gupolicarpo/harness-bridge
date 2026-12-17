@@ -21,6 +21,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
         if ([IO.Directory]::Exists($lastFolder)) { $lastFolder } else { $demoRoot }
     } else { $demoRoot }
 
+. (Join-Path $PSScriptRoot 'Bridge Language.ps1')
 [xml] $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -292,6 +293,11 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
             <DockPanel>
               <Button x:Name="ReloadApp" DockPanel.Dock="Right" Content="↻" Style="{StaticResource IconButton}"
                       AutomationProperties.Name="Recarregar app" ToolTip="Recarregar app mantendo o rascunho"/>
+              <ComboBox x:Name="LanguagePicker" DockPanel.Dock="Right" Width="87" Margin="4,0,4,0"
+                        AutomationProperties.Name="Idioma da interface" ToolTip="Idioma da interface" SelectedValuePath="Tag">
+                <ComboBoxItem Content="English" Tag="en"/>
+                <ComboBoxItem Content="Português" Tag="pt"/>
+              </ComboBox>
               <TextBlock Text="{Binding Text, ElementName=RoomFolderPath}" FontFamily="{DynamicResource MonoFont}"
                          Foreground="#C3C6D4" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
@@ -444,14 +450,38 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                            AutomationProperties.Name="Gemini em andamento"/>
             </StackPanel>
           </Border>
+          <Border x:Name="QwenActivity" Background="#292319" BorderBrush="#4C3D26" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="4,0,0,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock x:Name="QwenElapsed" DockPanel.Dock="Right" Foreground="#AEB8CA" FontSize="12" Margin="6,0,0,0"/>
+                <TextBlock Text="Qwen Code" Foreground="#F0C48C" FontSize="12" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="QwenActivityText" Foreground="#D7DDE8" FontSize="12" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.LiveSetting="Polite" Margin="0,2,0,5"/>
+              <ProgressBar Height="3" IsIndeterminate="True" Foreground="#F0C48C" Background="#4C3D26" BorderThickness="0"
+                           AutomationProperties.Name="Qwen Code em andamento"/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="DeepSeekActivity" Background="#19272E" BorderBrush="#2C4551" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="4,0,0,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock x:Name="DeepSeekElapsed" DockPanel.Dock="Right" Foreground="#AEB8CA" FontSize="12" Margin="6,0,0,0"/>
+                <TextBlock Text="DeepSeek" Foreground="#9DDCEF" FontSize="12" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="DeepSeekActivityText" Foreground="#D7DDE8" FontSize="12" TextTrimming="CharacterEllipsis"
+                         AutomationProperties.LiveSetting="Polite" Margin="0,2,0,5"/>
+              <ProgressBar Height="3" IsIndeterminate="True" Foreground="#9DDCEF" Background="#2C4551" BorderThickness="0"
+                           AutomationProperties.Name="DeepSeek em andamento"/>
+            </StackPanel>
+          </Border>
         </UniformGrid>
         <Border x:Name="ComposerFrame" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="16" Padding="12">
           <DockPanel>
             <Grid DockPanel.Dock="Top" Margin="0,0,0,7">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <UniformGrid x:Name="AgentPickers" Columns="3" MaxWidth="768" HorizontalAlignment="Left">
-          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,0" Padding="1,0">
+        <WrapPanel x:Name="AgentPickers" MaxWidth="768" HorizontalAlignment="Left">
+          <Border Width="278" Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,4" Padding="1,0">
           <DockPanel>
             <CheckBox x:Name="ClaudeActive" Content="Claude Code" IsChecked="True" Foreground="#E8B4F1"
                       Style="{StaticResource AgentToggle}" VerticalAlignment="Center" Margin="0,0,5,0"
@@ -465,7 +495,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </ComboBox>
           </DockPanel>
           </Border>
-          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="5,0,0,0" Padding="1,0">
+          <Border Width="268" Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,4" Padding="1,0">
           <DockPanel>
             <CheckBox x:Name="CodexActive" Content="Codex" IsChecked="True" Foreground="#ACC6FF"
                       Style="{StaticResource AgentToggle}" VerticalAlignment="Center" Margin="0,0,5,0"
@@ -479,7 +509,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </ComboBox>
           </DockPanel>
           </Border>
-          <Border Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="5,0,0,0" Padding="1,0">
+          <Border Width="210" Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,4" Padding="1,0">
             <DockPanel>
               <CheckBox x:Name="GeminiActive" Content="Gemini" Foreground="#A6DDBA" Style="{StaticResource AgentToggle}"
                         VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.Name="Incluir Gemini"
@@ -490,7 +520,33 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </ComboBox>
             </DockPanel>
           </Border>
-        </UniformGrid>
+          <Border Width="170" Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,4" Padding="1,0">
+            <DockPanel>
+              <CheckBox x:Name="QwenActive" Content="Qwen" Foreground="#F0C48C" Style="{StaticResource AgentToggle}"
+                        VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.Name="Incluir Qwen Code"
+                        ToolTip="Usa a configuração do Qwen Code. No projeto, o Qwen participa em modo de consulta."/>
+              <ComboBox x:Name="Qwen" Style="{StaticResource ModelPicker}" SelectedIndex="0"
+                        AutomationProperties.Name="Modelo do Qwen Code">
+                <ComboBoxItem Content="Padrão" Tag="qwen-configured"/>
+                <ComboBoxItem Content="3.8 Flash" Tag="qwen3.8-flash"/>
+                <ComboBoxItem Content="4 Max" Tag="qwen4-max"/>
+              </ComboBox>
+            </DockPanel>
+          </Border>
+          <Border Width="253" Background="#282A30" BorderBrush="#424752" BorderThickness="1" CornerRadius="15" Margin="0,0,5,4" Padding="1,0">
+            <DockPanel>
+              <CheckBox x:Name="DeepSeekActive" Content="DeepSeek" Foreground="#9DDCEF" Style="{StaticResource AgentToggle}"
+                        VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.Name="Incluir DeepSeek"/>
+              <ComboBox x:Name="DeepSeekEffort" DockPanel.Dock="Right" Width="79" Margin="5,0,0,0" SelectedValuePath="Tag"
+                        Background="Transparent" BorderThickness="0" AutomationProperties.Name="Nível de esforço do DeepSeek"/>
+              <ComboBox x:Name="DeepSeek" Style="{StaticResource ModelPicker}" SelectedIndex="0"
+                        AutomationProperties.Name="Modelo do DeepSeek">
+                <ComboBoxItem Content="V4 Pro" Tag="deepseek-v4-pro"/>
+                <ComboBoxItem Content="V4.1 Flash" Tag="deepseek-flash"/>
+              </ComboBox>
+            </DockPanel>
+          </Border>
+        </WrapPanel>
             <WrapPanel x:Name="DraftFiles" Grid.Column="1" MaxWidth="184" Margin="5,0,0,0" Visibility="Collapsed"/>
             </Grid>
             <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,4,0,0" Margin="0,5,0,0">
@@ -504,6 +560,8 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                   <Button x:Name="AttachFile" Content="+  _Anexar" Style="{StaticResource SecondaryButton}" Height="32" Padding="0" Margin="0,0,12,0"
                           Background="Transparent" BorderThickness="0" AutomationProperties.Name="Anexar arquivo"
                           ToolTip="Até 4 arquivos de 25 MB cada. O áudio de até 5 minutos é transcrito aqui. PDFs de até 20 páginas são lidos como texto e até 4 imagens de páginas."/>
+                  <Button x:Name="MailAccounts" Content="E-mail" Style="{StaticResource SecondaryButton}" Height="32" Padding="0" Margin="0,0,12,0"
+                          Background="Transparent" BorderThickness="0" ToolTip="Conecte uma conta por provedor. Para buscar na sala, envie /email assunto."/>
                   <CheckBox x:Name="ProjectMode" Content="Trabalhar na pasta" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
                             Height="32" Margin="0,0,12,0" ToolTip="Abre a pasta selecionada para os agentes com as permissões escolhidas ao lado."/>
                   <CheckBox x:Name="NativeTools" Content="Ferramentas nativas" Foreground="#C3C6D4" Style="{StaticResource ProjectPermission}"
@@ -671,20 +729,22 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
   </Grid>
 </Window>
 '@
+Convert-BridgeMarkup $markup
 $window = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($markup))
 $fontBase = [uri] ((Join-Path $PSScriptRoot 'Fonts') + '\')
 $window.FontFamily = [Windows.Media.FontFamily]::new($fontBase, './#Radio Canada Big')
 $window.Resources['HeadingFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Red Hat Text')
 $window.Resources['MonoFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Spline Sans Mono')
-foreach ($name in 'Claude','Codex','Gemini','GeminiActive','Empty','Timeline','Messages','Draft','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
-    'ChooseRoomFolder','ReloadApp','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
+foreach ($name in 'Claude','Codex','Gemini','GeminiActive','Qwen','QwenActive','DeepSeek','DeepSeekActive','DeepSeekEffort','Empty','Timeline','Messages','Draft','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
+    'ChooseRoomFolder','ReloadApp','LanguagePicker','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
     'SessionSidebar','SessionTree','SessionSearch','NewSession','NewSubSession','RoomShell','ChatColumn','AgentPickers','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
     'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession',
     'RoomBody','NativeHistoryPanel','NativeHistoryTitle','NativeHistoryLocation','NativeHistoryStatus','NativeHistoryMessages','BackToRoom','RefreshNativeHistory','NativeSend','NativeDraft',
     'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed',
-    'GeminiActivity','GeminiActivityText','GeminiElapsed','AttachFile','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
+    'GeminiActivity','GeminiActivityText','GeminiElapsed','QwenActivity','QwenActivityText','QwenElapsed','DeepSeekActivity','DeepSeekActivityText','DeepSeekElapsed','AttachFile','MailAccounts','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
     Set-Variable -Name $name -Value $window.FindName($name)
 }
+$LanguagePicker.SelectedValue = $bridgeLanguage
 [void] $Sections.ApplyTemplate()
 foreach ($name in 'ToggleSessions','ToggleContext','RoomTitle','ProjectBadge','ProjectBadgeText','NewProject','MinimizeRoom','MoveRoomToPrimary') {
     Set-Variable -Name $name -Value $Sections.Template.FindName($name, $Sections)
@@ -695,12 +755,14 @@ $state = @{ History = @(); Round = $null; Notice = ''; Revision = $null; Workspa
     CatalogLoaded = $false; ConversationId = $null; ConversationBase = $null; LegacyModels = $null
     Attachments = @(); AttachmentJob = $null; DiagnosticJob = $null; CompactJob = $null; LastDispatch = $null; ApprovalOpen = $false
     Recording = $null; Speech = $null; SpeechVoices = @{} }
-$effortLabels = @{ none = 'Sem esforço'; minimal = 'Mínimo'; low = 'Baixo'; medium = 'Médio'; high = 'Alto'
-    xhigh = 'Muito alto'; max = 'Máximo'; ultra = 'Ultra' }
+$effortLabels = @{ off = (Get-BridgeText 'Sem esforço'); none = (Get-BridgeText 'Sem esforço'); minimal = (Get-BridgeText 'Mínimo'); low = (Get-BridgeText 'Baixo'); medium = (Get-BridgeText 'Médio'); high = (Get-BridgeText 'Alto')
+    xhigh = (Get-BridgeText 'Muito alto'); max = (Get-BridgeText 'Máximo'); ultra = 'Ultra' }
 $activityViews = @{
     claude = @{ Panel = $ClaudeActivity; Text = $ClaudeActivityText; Elapsed = $ClaudeElapsed }
     codex = @{ Panel = $CodexActivity; Text = $CodexActivityText; Elapsed = $CodexElapsed }
     gemini = @{ Panel = $GeminiActivity; Text = $GeminiActivityText; Elapsed = $GeminiElapsed }
+    qwen = @{ Panel = $QwenActivity; Text = $QwenActivityText; Elapsed = $QwenElapsed }
+    deepseek = @{ Panel = $DeepSeekActivity; Text = $DeepSeekActivityText; Elapsed = $DeepSeekElapsed }
 }
 
 function Get-RoomHistoryPath([string] $Folder) {
@@ -728,12 +790,13 @@ function Load-History {
 }
 
 function Refresh-Room {
-    $colors = @{ user = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF'; gemini = '#A6DDBA' }
+    $colors = @{ user = '#E1E2EA'; 'mail-query' = '#E1E2EA'; mail = '#A6DDBA'; claude = '#E8B4F1'; codex = '#ACC6FF'; gemini = '#A6DDBA'; qwen = '#F0C48C'; deepseek = '#9DDCEF' }
     $rows = foreach ($message in $state.History) {
         [pscustomobject] @{
-            Label = $message.label
+            Label = if ($message.role -in 'user','mail-query') { Get-BridgeText 'Você' }
+                elseif ($message.role -eq 'mail') { Get-BridgeText 'E-mail' } else { $message.label }
             Content = $message.content
-            Files = if ($message.attachments.Count) { 'Anexos · ' + ($message.attachments.name -join ' · ') } else { '' }
+            Files = if ($message.attachments.Count) { (Get-BridgeText 'Anexos · ') + ($message.attachments.name -join ' · ') } else { '' }
             Time = ([DateTimeOffset] $message.time).LocalDateTime.ToString('dd/MM HH:mm')
             Color = $colors[$message.role]
             Role = $message.role
@@ -771,35 +834,39 @@ function Add-Message($Role, $Label, $Content, $Attachments = @()) {
 function Update-AgentActivity {
     $round = $state.Round
     $AgentActivity.Visibility = if ($round -and $round.Pending.Count) { 'Visible' } else { 'Collapsed' }
-    foreach ($agent in 'claude','codex','gemini') {
+    foreach ($agent in $activityViews.Keys) {
         $view = $activityViews[$agent]
         $pending = if ($round) { $round.Pending[$agent] }
         $view.Panel.Visibility = if ($pending) { 'Visible' } else { 'Collapsed' }
         if (!$pending) { continue }
-        $view.Text.Text = if ($agent -eq 'gemini' -and $round.ProjectMode) { 'Consultando o projeto…' }
+        $view.Text.Text = if ($agent -in 'gemini','qwen','deepseek' -and $round.ProjectMode) { (Get-BridgeText 'Consultando o projeto…') }
         elseif ($round.Phase -eq 1) {
-            if ($round.PermissionProfile -eq 'read-only') { 'Consultando o projeto…' }
-            elseif ($round.ProjectMode -and ($round.NativeTools -or $round.Solo -or $agent -eq 'claude')) { 'Trabalhando no projeto…' }
-            elseif ($round.ProjectMode) { 'Analisando o projeto…' }
-            else { 'Preparando a resposta…' }
+            if ($round.PermissionProfile -eq 'read-only') { (Get-BridgeText 'Consultando o projeto…') }
+            elseif ($round.ProjectMode -and ($round.NativeTools -or $round.Solo -or $agent -eq 'claude')) { (Get-BridgeText 'Trabalhando no projeto…') }
+            elseif ($round.ProjectMode) { (Get-BridgeText 'Analisando o projeto…') }
+            else { (Get-BridgeText 'Preparando a resposta…') }
         } elseif ($round.ProjectMode -and ($round.NativeTools -or $agent -eq 'codex')) {
-            'Respondendo ao colega e trabalhando no projeto…'
-        } else { 'Respondendo ao colega…' }
+            (Get-BridgeText 'Respondendo ao colega e trabalhando no projeto…')
+        } else { (Get-BridgeText 'Respondendo ao colega…') }
         $elapsed = $pending.Clock.Elapsed
         $view.Elapsed.Text = '{0:D2}:{1:D2}' -f [int] [Math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds
     }
 }
 
 function Show-Status {
-    $idle = !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn
+    $idle = !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn -and !$state.MailJob
     $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
     $claudeOn = [bool] $ClaudeActive.IsChecked
     $codexOn = [bool] $CodexActive.IsChecked
     $geminiOn = [bool] $GeminiActive.IsChecked
+    $qwenOn = [bool] $QwenActive.IsChecked
+    $deepSeekOn = [bool] $DeepSeekActive.IsChecked
     $recipients = @(
         if ($claudeOn) { 'Claude Code' }
         if ($codexOn) { 'Codex' }
         if ($geminiOn) { 'Gemini' }
+        if ($qwenOn) { 'Qwen Code' }
+        if ($deepSeekOn) { 'DeepSeek' }
     )
     $count = $recipients.Count
     $recipient = $recipients | Select-Object -First 1
@@ -808,6 +875,11 @@ function Show-Status {
     $Codex.IsEnabled = $modelsReady -and $codexOn
     $GeminiActive.IsEnabled = $idle
     $Gemini.IsEnabled = $modelsReady -and $geminiOn
+    $QwenActive.IsEnabled = $idle
+    $Qwen.IsEnabled = $modelsReady -and $qwenOn
+    $DeepSeekActive.IsEnabled = $idle
+    $DeepSeek.IsEnabled = $modelsReady -and $deepSeekOn
+    $DeepSeekEffort.IsEnabled = $DeepSeek.IsEnabled -and $DeepSeekEffort.Items.Count -gt 1
     $ProjectMode.IsEnabled = $idle
     $PermissionProfile.IsEnabled = $idle
     $NativeTools.Visibility = if ($PermissionProfile.SelectedValue -eq 'default') { 'Visible' } else { 'Collapsed' }
@@ -817,8 +889,9 @@ function Show-Status {
     $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
     $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob
+    $LanguagePicker.IsEnabled = $ReloadApp.IsEnabled -and !$dashboardState.Job
     $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
-    $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { 'Verificando conexão…' } else { 'Diagnóstico de conexão' }
+    $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { (Get-BridgeText 'Verificando conexão…') } else { (Get-BridgeText 'Diagnóstico de conexão') }
     $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and ($claudeOn -or $codexOn)
     $ConversationPicker.IsEnabled = $NewConversation.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $WorkspaceTab.IsEnabled = !$state.Reload
@@ -828,58 +901,69 @@ function Show-Status {
     $RoomFolderPath.ToolTip = $state.Workspace
     $ProjectBadgeText.Text = $RoomFolderPath.Text
     $ProjectBadge.ToolTip = $state.Workspace
-    $RoomTitle.Text = if ($ConversationPicker.SelectedItem) { $ConversationPicker.SelectedItem.Content } else { 'Sala de conversa' }
-    $ContextParticipants.Text = if ($count -gt 1) { "●  $count participantes selecionados" } elseif ($recipient) { "●  $recipient selecionado" } else { 'Nenhum participante selecionado' }
-    $Send.ToolTip = if ($count -gt 1) { "Enviar a $count participantes" }
-        elseif ($recipient) { "Enviar a $recipient" }
-        else { 'Enviar' }
+    $RoomTitle.Text = if ($ConversationPicker.SelectedItem) { $ConversationPicker.SelectedItem.Content } else { (Get-BridgeText 'Sala de conversa') }
+    $ContextParticipants.Text = if ($count -gt 1) { (Get-BridgeText '●  {0} participantes selecionados' @($count)) } elseif ($recipient) { (Get-BridgeText '●  {0} selecionado' @($recipient)) } else { (Get-BridgeText 'Nenhum participante selecionado') }
+    $mailCommand = $Draft.Text.Trim() -match '^/email(?:\s|$)'
+    $mailSignIn = $state.MailJob.Mode -eq 'connect'
+    $MailAccounts.IsEnabled = $idle -or $mailSignIn
+    $MailAccounts.Content = if ($mailSignIn) { Get-BridgeText 'Cancelar login' } else { Get-BridgeText 'E-mail' }
+    $MailAccounts.ToolTip = if ($mailSignIn) { $MailAccounts.Content }
+        else { Get-BridgeText 'Conecte uma conta por provedor. Para buscar na sala, envie /email assunto.' }
+    $Send.ToolTip = if ($mailCommand) { Get-BridgeText 'Pesquisar e-mails' }
+        elseif ($count -gt 1) { (Get-BridgeText 'Enviar a {0} participantes' @($count)) }
+        elseif ($recipient) { (Get-BridgeText 'Enviar a {0}' @($recipient)) }
+        else { (Get-BridgeText 'Enviar') }
     [Windows.Automation.AutomationProperties]::SetName($Send, $Send.ToolTip)
     $AttachFile.IsEnabled = $modelsReady -and $state.Attachments.Count -lt 4
     $VoiceInput.IsEnabled = $modelsReady -or [bool] $state.Recording
     $MicIcon.Visibility = if ($state.Recording) { 'Collapsed' } else { 'Visible' }
     $StopRecordingIcon.Visibility = if ($state.Recording) { 'Visible' } else { 'Collapsed' }
-    $VoiceInput.ToolTip = if ($state.Recording) { 'Parar gravação' } else { 'Gravar com o microfone' }
+    $VoiceInput.ToolTip = if ($state.Recording) { (Get-BridgeText 'Parar gravação') } else { (Get-BridgeText 'Gravar com o microfone') }
     [Windows.Automation.AutomationProperties]::SetName($VoiceInput, $VoiceInput.ToolTip)
     $ReadReplies.IsEnabled = !$state.Recording
     $DraftFiles.IsEnabled = $modelsReady
-    $Send.IsEnabled = $modelsReady -and $recipient -and ([bool] $Draft.Text.Trim() -or $state.Attachments.Count)
-    $StatusLine.Text = if ($state.Recording) { 'Gravando… Clique no quadrado para transcrever ou pressione Esc para descartar.' }
-        elseif ($state.AttachmentJob.VoicePath) { 'Transcrevendo neste computador…' }
-        elseif ($state.AttachmentJob) { 'Preparando os anexos neste computador…' }
-        elseif ($state.CompactJob) { 'Compactando o contexto dos participantes…' }
+    $Send.IsEnabled = if ($mailCommand) { $idle -and [bool] $state.ConversationId }
+        else { $modelsReady -and $recipient -and ([bool] $Draft.Text.Trim() -or $state.Attachments.Count) }
+    $StatusLine.Text = if ($state.Recording) { (Get-BridgeText 'Gravando… Clique no quadrado para transcrever ou pressione Esc para descartar.') }
+        elseif ($state.AttachmentJob.VoicePath) { (Get-BridgeText 'Transcrevendo neste computador…') }
+        elseif ($state.AttachmentJob) { (Get-BridgeText 'Preparando os anexos neste computador…') }
+        elseif ($state.CompactJob) { (Get-BridgeText 'Compactando o contexto dos participantes…') }
         elseif ($state.Notice) { $state.Notice }
-        elseif ($state.RestoreEfforts -or $state.LegacyModels) { 'Restaurando os modelos e níveis de esforço…' }
-        elseif (!$idle) { 'As respostas aparecem conforme ficam prontas.' }
-        elseif (!$recipient) { 'Marque pelo menos um participante para enviar.' }
-        elseif ($ProjectMode.IsChecked -and $geminiOn) { 'Gemini participa em modo de consulta. Codex e Claude Code seguem as permissões escolhidas.' }
-        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'harness') { 'Cada agente usa as permissões do próprio harness. Se ele pedir autorização, o pedido aparece aqui.' }
-        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'read-only') { 'Os participantes podem consultar o projeto. Edições e escalonamentos ficam bloqueados.' }
-        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'review') { 'Ferramentas nativas. Os pedidos de autorização aparecem na sala.' }
-        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'workspace') { 'Ferramentas nativas com edição na pasta. Pedidos adicionais aparecem na sala.' }
-        elseif ($ProjectMode.IsChecked -and $NativeTools.IsChecked) { 'Ferramentas nativas habilitadas. Pedidos de autorização aparecem na sala.' }
-        elseif ($count -eq 1 -and $ProjectMode.IsChecked) { "$recipient pode trabalhar nos arquivos nesta rodada." }
-        elseif ($count -eq 1) { "Só $recipient responde nesta rodada." }
-        elseif ($FollowUp.IsChecked) { "Até $($count * 2) chamadas, uma resposta e uma réplica por agente." }
-        elseif ($ProjectMode.IsChecked) { 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.' }
-        else { 'Uma chamada por agente. As respostas chegam em paralelo.' }
+        elseif ($state.RestoreEfforts -or $state.LegacyModels) { (Get-BridgeText 'Restaurando os modelos e níveis de esforço…') }
+        elseif (!$idle) { (Get-BridgeText 'As respostas aparecem conforme ficam prontas.') }
+        elseif (!$recipient) { (Get-BridgeText 'Marque pelo menos um participante para enviar.') }
+        elseif ($ProjectMode.IsChecked -and ($geminiOn -or $qwenOn -or $deepSeekOn)) {
+            $readers = @($recipients | Where-Object { $_ -in 'Gemini','Qwen Code','DeepSeek' }) -join ', '
+            (Get-BridgeText 'Modo de consulta para {0}.' @($readers))
+        }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'harness') { (Get-BridgeText 'Cada agente usa as permissões do próprio harness. Se ele pedir autorização, o pedido aparece aqui.') }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'read-only') { (Get-BridgeText 'Os participantes podem consultar o projeto. Edições e escalonamentos ficam bloqueados.') }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'review') { (Get-BridgeText 'Ferramentas nativas. Os pedidos de autorização aparecem na sala.') }
+        elseif ($ProjectMode.IsChecked -and $PermissionProfile.SelectedValue -eq 'workspace') { (Get-BridgeText 'Ferramentas nativas com edição na pasta. Pedidos adicionais aparecem na sala.') }
+        elseif ($ProjectMode.IsChecked -and $NativeTools.IsChecked) { (Get-BridgeText 'Ferramentas nativas habilitadas. Pedidos de autorização aparecem na sala.') }
+        elseif ($count -eq 1 -and $ProjectMode.IsChecked) { (Get-BridgeText '{0} pode trabalhar nos arquivos nesta rodada.' @($recipient)) }
+        elseif ($count -eq 1) { (Get-BridgeText 'Só {0} responde nesta rodada.' @($recipient)) }
+        elseif ($FollowUp.IsChecked) { (Get-BridgeText 'Até {0} chamadas, uma resposta e uma réplica por agente.' @(($count * 2))) }
+        elseif ($ProjectMode.IsChecked) { (Get-BridgeText 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.') }
+        else { (Get-BridgeText 'Uma chamada por agente. As respostas chegam em paralelo.') }
     Update-AgentActivity
 }
 
 function Select-RoomWorkspaceFolder([bool] $New) {
     $picker = [Windows.Forms.FolderBrowserDialog]::new()
     try {
-        $picker.Description = if ($New) { 'Escolha ou crie uma pasta para o novo projeto.' }
-            else { 'Escolha a pasta do projeto que deseja abrir.' }
+        $picker.Description = if ($New) { (Get-BridgeText 'Escolha ou crie uma pasta para o novo projeto.') }
+            else { (Get-BridgeText 'Escolha a pasta do projeto que deseja abrir.') }
         $parent = Split-Path -Parent $state.Workspace
         $picker.SelectedPath = if ($New -and $parent) { $parent } else { $state.Workspace }
         if ($picker.ShowDialog() -eq 'OK') { return $picker.SelectedPath }
     } finally { $picker.Dispose() }
 }
 
-function Choose-RoomWorkspace([switch] $New) {
+function Choose-RoomWorkspace([switch] $New, [string] $FolderPath) {
     if ($state.Round -or $state.AttachmentJob -or $state.Reload -or $state.CompactJob -or $state.NativeTurn -or $dashboardState.Job) { return }
     try {
-        $selectedFolder = Select-RoomWorkspaceFolder ([bool] $New)
+        $selectedFolder = if ($FolderPath) { $FolderPath } else { Select-RoomWorkspaceFolder ([bool] $New) }
         if (!$selectedFolder) { return }
         $folder = (Resolve-Path -LiteralPath $selectedFolder).Path
         if ($folder -ieq $state.Workspace) { return }
@@ -890,15 +974,15 @@ function Choose-RoomWorkspace([switch] $New) {
         Load-ConversationList
         if ($New) { $Sections.SelectedItem = $RoomTab }
         Reset-WorkspaceView $folder
-    } catch { $state.Notice = "Não foi possível abrir a pasta: $($_.Exception.Message)" }
+    } catch { $state.Notice = (Get-BridgeText 'Não foi possível abrir a pasta: {0}' @(($_.Exception.Message))) }
     Show-Status
 }
 
-function Start-RoomCall($Request) {
+function Start-RoomCall($Request, [string] $Script = $runner) {
     $payload = ConvertTo-Json -InputObject $Request -Depth 7 -Compress
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $node
-    $start.Arguments = '"' + $runner + '"'
+    $start.Arguments = '"' + $Script + '"'
     $start.WorkingDirectory = $directory
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -906,7 +990,7 @@ function Start-RoomCall($Request) {
     $start.RedirectStandardInput = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
     $process = [Diagnostics.Process]::Start($start)
-    $streaming = $Request.action -eq 'native-send' -or ($Request.agent -ne 'gemini' -and $Request.projectMode -and $Request.nativeTools)
+    $streaming = $Request.action -eq 'native-send' -or ($Request.agent -in 'claude','codex' -and $Request.projectMode -and $Request.nativeTools)
     $output = if ($streaming) { $process.StandardOutput.ReadLineAsync() } else { $process.StandardOutput.ReadToEndAsync() }
     $call = @{ Process = $process; Output = $output; Streaming = $streaming }
     $bytes = [Text.Encoding]::UTF8.GetBytes($payload + [Environment]::NewLine)
@@ -945,7 +1029,7 @@ function Refresh-Attachments {
 
 function Save-AttachmentDraft {
     try { Save-ConversationPreferences }
-    catch { $state.Notice = "Não foi possível salvar o rascunho. $($_.Exception.Message)" }
+    catch { $state.Notice = (Get-BridgeText 'Não foi possível salvar o rascunho. {0}' @(($_.Exception.Message))) }
     Refresh-Attachments
     Show-Status
 }
@@ -958,16 +1042,16 @@ function Receive-Attachments {
         $result = ConvertFrom-Json -InputObject $job.Output.Result
         if ($result.error) { throw $result.error }
         if ($job.VoicePath) {
-            if (!$result.text) { throw 'A gravação não tem fala que possa ser transcrita.' }
+            if (!$result.text) { throw (Get-BridgeText 'A gravação não tem fala que possa ser transcrita.') }
             $Draft.Text = ($Draft.Text.TrimEnd() + ' ' + $result.text).TrimStart()
             $Draft.CaretIndex = $Draft.Text.Length
             [void] $Draft.Focus()
             Save-ConversationPreferences
-            $state.Notice = 'Transcrição no rascunho. Revise e envie quando quiser.'
+            $state.Notice = (Get-BridgeText 'Transcrição no rascunho. Revise e envie quando quiser.')
         } else {
-            if (!$result.attachments) { throw 'A preparação terminou sem anexos.' }
+            if (!$result.attachments) { throw (Get-BridgeText 'A preparação terminou sem anexos.') }
             $state.Attachments = @($state.Attachments) + @($result.attachments)
-            $state.Notice = 'Anexos prontos para enviar.'
+            $state.Notice = (Get-BridgeText 'Anexos prontos para enviar.')
             Save-AttachmentDraft
         }
     } catch { $state.Notice = $_.Exception.Message }
@@ -986,7 +1070,7 @@ function Get-ModelId($Picker) {
     return $value
 }
 
-function Start-AppReload {
+function Start-AppReload([string] $Language) {
     if (!$ReloadApp.IsEnabled -or $dashboardState.Job) { return }
     Save-ConversationPreferences
     $state.Drafts[$state.Workspace] = $Draft.Text
@@ -996,6 +1080,15 @@ function Start-AppReload {
         claudeModel = Get-ModelId $Claude; codexModel = Get-ModelId $Codex
         claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue
     }
+    if ($Language -cin 'en','pt') {
+        $preferences.language = $Language
+        $preferences.claudeActive = [bool] $ClaudeActive.IsChecked
+        $preferences.codexActive = [bool] $CodexActive.IsChecked
+        $preferences.followUp = [bool] $FollowUp.IsChecked
+        if ($state.NativeHistory) { $nativeDrafts[$state.NativeHistory.Id] = $NativeDraft.Text }
+        $preferences.nativeSession = $state.NativeHistory
+        $preferences.nativeDrafts = $nativeDrafts
+    }
     $id = [Guid]::NewGuid().ToString('N')
     $file = Join-Path $directory "reload-$id.json"
     try {
@@ -1003,10 +1096,10 @@ function Start-AppReload {
         $arguments = '-NoProfile -STA -WindowStyle Hidden -File "' + $PSCommandPath + '" -ReloadId ' + $id
         $process = Start-Process powershell.exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
         $state.Reload = @{ Process = $process; File = $file; Clock = [Diagnostics.Stopwatch]::StartNew() }
-        $state.Notice = 'Recarregando o app…'
+        $state.Notice = (Get-BridgeText 'Recarregando o app…')
     } catch {
         [IO.File]::Delete($file)
-        $state.Notice = "Não foi possível recarregar o app. $($_.Exception.Message)"
+        $state.Notice = (Get-BridgeText 'Não foi possível recarregar o app. {0}' @(($_.Exception.Message)))
     }
     Show-Status
 }
@@ -1025,7 +1118,8 @@ function Complete-AppReload {
     $reload.Process.Dispose()
     [IO.File]::Delete($reload.File)
     $state.Reload = $null
-    $state.Notice = 'A nova janela não abriu. Seu rascunho continua aqui.'
+    $LanguagePicker.SelectedValue = $bridgeLanguage
+    $state.Notice = (Get-BridgeText 'A nova janela não abriu. Seu rascunho continua aqui.')
     Show-Status
 }
 
@@ -1038,7 +1132,7 @@ function Update-EffortPicker($Agent, $ModelPicker, $EffortPicker) {
     $EffortPicker.Tag = $levels -join ','
     $EffortPicker.Items.Clear()
     $defaultItem = [Windows.Controls.ComboBoxItem]::new()
-    $defaultItem.Content = 'Padrão'
+    $defaultItem.Content = (Get-BridgeText 'Padrão')
     $null = $EffortPicker.Items.Add($defaultItem)
     foreach ($level in $levels) {
         $item = [Windows.Controls.ComboBoxItem]::new()
@@ -1048,8 +1142,8 @@ function Update-EffortPicker($Agent, $ModelPicker, $EffortPicker) {
     }
     if ($previous -and $levels -contains $previous) { $EffortPicker.SelectedValue = $previous }
     else { $EffortPicker.SelectedIndex = 0 }
-    $EffortPicker.ToolTip = if ($levels.Count) { 'Padrão usa o esforço escolhido pela ferramenta para este modelo.' }
-        else { 'O catálogo não informou níveis para este modelo. A ferramenta decide o esforço.' }
+    $EffortPicker.ToolTip = if ($levels.Count) { (Get-BridgeText 'Padrão usa o esforço escolhido pela ferramenta para este modelo.') }
+        else { (Get-BridgeText 'O catálogo não informou níveis para este modelo. A ferramenta decide o esforço.') }
     Show-Status
 }
 
@@ -1060,8 +1154,16 @@ $modelText.AddValueChanged($Claude, [EventHandler] {
 $modelText.AddValueChanged($Codex, [EventHandler] {
     Update-EffortPicker 'codex' $Codex $CodexEffort
 })
+$modelText.AddValueChanged($DeepSeek, [EventHandler] {
+    Update-EffortPicker 'deepseek' $DeepSeek $DeepSeekEffort
+})
+$state.Models.deepseek = @(
+    @{ id = 'deepseek-v4-pro'; efforts = @('off','low','high','max') }
+    @{ id = 'deepseek-flash'; efforts = @('off','low','high','max') }
+)
 Update-EffortPicker 'claude' $Claude $ClaudeEffort
 Update-EffortPicker 'codex' $Codex $CodexEffort
+Update-EffortPicker 'deepseek' $DeepSeek $DeepSeekEffort
 
 function Receive-ModelCatalog {
     $call = $state.Catalog
@@ -1077,7 +1179,7 @@ function Receive-ModelCatalog {
         $picker = $pair.Picker
         $models = $pair.Result.models
         if (!$models) {
-            $picker.ToolTip = 'Catálogo indisponível. Você pode digitar o identificador do modelo ou reabrir o app para tentar de novo.'
+            $picker.ToolTip = (Get-BridgeText 'Catálogo indisponível. Você pode digitar o identificador do modelo ou reabrir o app para tentar de novo.')
             continue
         }
         $previousId = Get-ModelId $picker
@@ -1089,7 +1191,7 @@ function Receive-ModelCatalog {
             $item.Content = [string] $model.name
             $item.Tag = [string] $model.id
             $item.ToolTip = if ($model.id -match '^(claude-)?fable(?:-|$)') {
-                "$($model.id) · Pode consumir créditos extras da assinatura, dependendo do plano."
+                (Get-BridgeText '{0} · Pode consumir créditos extras da assinatura, dependendo do plano.' @(($model.id)))
             } else { [string] $model.id }
             $null = $picker.Items.Add($item)
             $seen[$model.id] = $item
@@ -1106,7 +1208,7 @@ function Receive-ModelCatalog {
 
 function Start-ConversationPhase {
     $round = $state.Round
-    $transcript = @($state.History | Select-Object -Last 60 | ForEach-Object {
+    $transcript = @($state.History | Where-Object { $_.role -notin 'mail','mail-query' } | Select-Object -Last 60 | ForEach-Object {
         $_ | Select-Object role,label,content,attachments
     })
     foreach ($agent in $round.Agents) {
@@ -1120,7 +1222,10 @@ function Start-ConversationPhase {
             $saved = $round.Sessions[$key]
             $recent = if ($saved.id -and $saved.through -le $state.History.Count) {
                 @(for ($index = $saved.through; $index -lt $state.History.Count; $index++) {
-                    if ($index -ne $saved.replyIndex) { $state.History[$index] | Select-Object role,label,content,attachments }
+                    $message = $state.History[$index]
+                    if ($index -ne $saved.replyIndex -and $message.role -notin 'mail','mail-query') {
+                        $message | Select-Object role,label,content,attachments
+                    }
                 })
             }
             $call = Start-RoomCall @{ agent = $agent; model = $round[$agent].Model
@@ -1132,8 +1237,10 @@ function Start-ConversationPhase {
             $call.SessionKey = $key
             $call.Through = $state.History.Count
             $call.Trace = [pscustomobject] @{
-                Label = $round[$agent].Label; Phase = $round.Phase; Outcome = 'Em andamento'; Attempts = $null
-                NativeTools = $round.NativeTools; PermissionProfile = $round.PermissionLabel; Inventory = $null
+                Label = $round[$agent].Label; Phase = $round.Phase; Outcome = (Get-BridgeText 'Em andamento'); Attempts = $null
+                NativeTools = $round.NativeTools -and $agent -in 'claude','codex'
+                PermissionProfile = if ($round.ProjectMode -and $agent -in 'gemini','qwen','deepseek') { (Get-BridgeText 'Consulta') } else { $round.PermissionLabel }
+                Inventory = $null
             }
             $round.Dispatch.Add($call.Trace)
             $round.Pending[$agent] = $call
@@ -1149,8 +1256,8 @@ function Finish-Round {
     $state.LastDispatch = @{ Entries = $round.Dispatch.ToArray() }
     $round.Lock.Dispose()
     $state.Notice = if ($round.Errors.Count) { $round.Errors -join ' · ' }
-        elseif (!$round.Solo) { "Os $($round.Agents.Count) participantes responderam." }
-        else { "$(($round[$round.Agents[0]].Label -split ' · ')[0]) respondeu." }
+        elseif (!$round.Solo) { (Get-BridgeText 'Os {0} participantes responderam.' @(($round.Agents.Count))) }
+        else { (Get-BridgeText '{0} respondeu.' @((($round[$round.Agents[0]].Label -split ' · ')[0]))) }
     if ($round.ProjectMode) {
         Update-ConcordReviewCard
         if (Test-ProjectToolsVisible) { Start-WorkspaceAction snapshot $null Snapshot -Quiet }
@@ -1176,17 +1283,17 @@ function Receive-Participants {
             $item.Trace.Attempts = $result.attempts
             $item.Trace.Inventory = $result.inventory
             if ($result.error) { throw $result.error }
-            if (!$result.reply) { throw 'O agente encerrou sem responder.' }
+            if (!$result.reply) { throw (Get-BridgeText 'O agente encerrou sem responder.') }
             Add-Message $agent $round[$agent].Label $result.reply
             Read-RoomReply $agent $result.reply
-            $item.Trace.Outcome = 'Resposta exibida'
+            $item.Trace.Outcome = (Get-BridgeText 'Resposta exibida')
             if ($round.SessionPath -and $result.session) {
                 $round.Sessions[$item.SessionKey] = @{ id = $result.session; through = $item.Through; replyIndex = $state.History.Count - 1 }
                 Write-ConversationFile $round.SessionPath (ConvertTo-Json $round.Sessions -Depth 4 -Compress)
             }
         } catch {
             $round.Pending.Remove($agent)
-            if ($item.Trace.Outcome -eq 'Em andamento') { $item.Trace.Outcome = 'Falhou' }
+            if ($item.Trace.Outcome -eq (Get-BridgeText 'Em andamento')) { $item.Trace.Outcome = (Get-BridgeText 'Falhou') }
             $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)")
         } finally {
             if (!$round.Pending.ContainsKey($agent)) {
@@ -1231,9 +1338,19 @@ $NewProject.Add_Click({ Choose-RoomWorkspace -New })
 $MinimizeRoom.Add_Click({ $window.WindowState = 'Minimized' })
 $MoveRoomToPrimary.Add_Click({ & explorer.exe (Join-Path $PSScriptRoot 'Harness Bridge.exe') })
 $ReloadApp.Add_Click({ Start-AppReload })
+$LanguagePicker.Add_SelectionChanged({
+    $choice = [string] $LanguagePicker.SelectedValue
+    if ($choice -cnotin 'en','pt' -or $choice -ceq $bridgeLanguage) { return }
+    try { Start-AppReload -Language $choice }
+    catch {
+        $state.Notice = Get-BridgeText 'Não foi possível trocar o idioma. {0}' @($_.Exception.Message)
+        Show-Status
+    }
+    if (!$state.Reload) { $LanguagePicker.SelectedValue = $bridgeLanguage }
+})
 function Set-ConcordContextVisible([bool] $Show) {
     $ContextSidebar.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
-    $ToggleContext.ToolTip = if ($Show) { 'Ocultar fontes e contexto' } else { 'Mostrar fontes e contexto' }
+    $ToggleContext.ToolTip = if ($Show) { (Get-BridgeText 'Ocultar fontes e contexto') } else { (Get-BridgeText 'Mostrar fontes e contexto') }
 }
 $ToggleContext.Add_Click({
     $show = $ContextSidebar.Visibility -ne 'Visible'
@@ -1246,22 +1363,26 @@ $ViewChanges.Add_Click({ Show-ConcordChanges $state.Workspace })
 $ConnectionDiagnostics.Add_Click({ Start-ConnectionDiagnostics })
 $CompactSession.Add_Click({ [void] (Start-SessionCompaction) })
 $ReviewCardButton.Add_Click({ Show-ConcordChanges $state.Workspace })
+function Add-RoomFiles([string[]] $Paths) {
+    if (!$AttachFile.IsEnabled) { throw (Get-BridgeText 'A sala não está disponível para anexar arquivos.') }
+    if ($Paths.Count + $state.Attachments.Count -gt 4) { throw (Get-BridgeText 'Você pode anexar até 4 arquivos por mensagem.') }
+    $state.Notice = ''
+    $state.AttachmentJob = Start-RoomCall @{ action = 'attach'; directory = $directory; files = @($Paths) }
+    Show-Status
+}
 $AttachFile.Add_Click({
     if (!$AttachFile.IsEnabled) { return }
     $picker = [Microsoft.Win32.OpenFileDialog]::new()
-    $picker.Title = 'Anexar arquivos à conversa'
+    $picker.Title = (Get-BridgeText 'Anexar arquivos à conversa')
     $picker.Multiselect = $true
     $picker.InitialDirectory = $state.Workspace
     $picker.Filter = 'Arquivos aceitos|*.txt;*.md;*.csv;*.tsv;*.json;*.log;*.xml;*.yaml;*.yml;*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.tif;*.tiff;*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.aac;*.opus'
     if (!$picker.ShowDialog($window)) { return }
-    $state.Notice = ''
-    try {
-        if ($picker.FileNames.Length + $state.Attachments.Count -gt 4) { throw 'Você pode anexar até 4 arquivos por mensagem.' }
-        $state.AttachmentJob = Start-RoomCall @{ action = 'attach'; directory = $directory; files = @($picker.FileNames) }
-    } catch { $state.Notice = $_.Exception.Message }
+    try { Add-RoomFiles $picker.FileNames }
+    catch { $state.Notice = $_.Exception.Message }
     Show-Status
 })
-foreach ($toggle in $ClaudeActive, $CodexActive, $GeminiActive, $ProjectMode, $NativeTools, $FollowUp) {
+foreach ($toggle in $ClaudeActive, $CodexActive, $GeminiActive, $QwenActive, $DeepSeekActive, $ProjectMode, $NativeTools, $FollowUp) {
     $toggle.Add_Checked({ $state.Notice = ''; Show-Status })
     $toggle.Add_Unchecked({ $state.Notice = ''; Show-Status })
 }
@@ -1270,8 +1391,12 @@ function Open-RoomOperationLock {
     $path = if ($state.ConversationBase) { $state.ConversationBase + '.json.lock' } else { $state.HistoryPath + '.lock' }
     return [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
 }
-$Send.Add_Click({
+function Submit-RoomMessage {
     if (!$Send.IsEnabled) { return }
+    if ($Draft.Text.Trim() -match '(?s)^/email(?:\s+|$)(.*)$') {
+        Start-BridgeMailSearch $Matches[1]
+        return
+    }
     if ($Draft.Text.Trim() -match '^/compact(?:\s+session)?$') {
         if (Start-SessionCompaction) { $Draft.Clear() }
         return
@@ -1280,13 +1405,15 @@ $Send.Add_Click({
         if ($ClaudeActive.IsChecked) { 'claude' }
         if ($CodexActive.IsChecked) { 'codex' }
         if ($GeminiActive.IsChecked) { 'gemini' }
+        if ($QwenActive.IsChecked) { 'qwen' }
+        if ($DeepSeekActive.IsChecked) { 'deepseek' }
     )
     Update-EffortPicker 'claude' $Claude $ClaudeEffort
     Update-EffortPicker 'codex' $Codex $CodexEffort
     try {
         $lock = Open-RoomOperationLock
     } catch {
-        $state.Notice = 'Outra janela está usando esta sala. Aguarde a resposta.'
+        $state.Notice = (Get-BridgeText 'Outra janela está usando esta sala. Aguarde a resposta.')
         Show-Status
         return
     }
@@ -1300,7 +1427,7 @@ $Send.Add_Click({
         NativeTools = [bool] $ProjectMode.IsChecked -and ($permission -in 'harness','review','workspace' -or
             ($permission -eq 'default' -and [bool] $NativeTools.IsChecked))
         PermissionProfile = $permission
-        PermissionLabel = if ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { 'Modo conversa' }
+        PermissionLabel = if ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { (Get-BridgeText 'Modo conversa') }
         Agents = $agents
         Solo = $agents.Count -eq 1
         FollowUp = $agents.Count -gt 1 -and [bool] $FollowUp.IsChecked
@@ -1313,12 +1440,14 @@ $Send.Add_Click({
         claude = @{ Label = "Claude Code · $($Claude.Text)"; Model = (Get-ModelId $Claude); Effort = $ClaudeEffort.SelectedValue }
         codex = @{ Label = "Codex · $($Codex.Text)"; Model = (Get-ModelId $Codex); Effort = $CodexEffort.SelectedValue }
         gemini = @{ Label = "Gemini · $($Gemini.Text)"; Model = (Get-ModelId $Gemini) }
+        qwen = @{ Label = "Qwen Code · $($Qwen.Text)"; Model = (Get-ModelId $Qwen) }
+        deepseek = @{ Label = "DeepSeek · $($DeepSeek.Text)"; Model = (Get-ModelId $DeepSeek); Effort = $DeepSeekEffort.SelectedValue }
     }
     $state.Notice = ''
     foreach ($agent in $agents) {
         $participant = $state.Round[$agent]
         if ($effortLabels.ContainsKey([string] $participant.Effort)) {
-            $participant.Label += " · Esforço $($effortLabels[$participant.Effort].ToLowerInvariant())"
+            $participant.Label += (Get-BridgeText ' · Esforço {0}' @(($effortLabels[$participant.Effort].ToLowerInvariant())))
         }
     }
     try {
@@ -1329,7 +1458,7 @@ $Send.Add_Click({
                 foreach ($entry in $sessions.PSObject.Properties) { $state.Round.Sessions[$entry.Name] = $entry.Value }
             }
         }
-        Add-Message 'user' 'Você' $Draft.Text.Trim() $state.Attachments
+        Add-Message 'user' (Get-BridgeText 'Você') $Draft.Text.Trim() $state.Attachments
         $FollowUp.IsChecked = $false
         $state.Attachments = @()
         Refresh-Attachments
@@ -1341,7 +1470,8 @@ $Send.Add_Click({
     }
     if (!$state.Round.Pending.Count) { Finish-Round }
     Show-Status
-})
+}
+$Send.Add_Click({ Submit-RoomMessage })
 
 Load-History
 Refresh-Room
@@ -1355,6 +1485,7 @@ Show-Status
 . (Join-Path $PSScriptRoot 'Concord Approvals.ps1')
 . (Join-Path $PSScriptRoot 'Concord Compact.ps1')
 . (Join-Path $PSScriptRoot 'Concord Voice.ps1')
+. (Join-Path $PSScriptRoot 'Bridge Mail.ps1')
 $Sections.SelectedItem = $RoomTab
 Initialize-SessionSidebar
 if (!$TestMessage -and !$Preview -and !$TestCatalog) { Load-ConversationList $reloadData.conversationId }
@@ -1371,6 +1502,14 @@ if ($reloadData) {
     }
     if ($reloadData.claudeEffort -or $reloadData.codexEffort) {
         $state.RestoreEfforts = @{ claude = $reloadData.claudeEffort; codex = $reloadData.codexEffort }
+    }
+    if ($reloadData.language -cin 'en','pt') {
+        $ClaudeActive.IsChecked = [bool] $reloadData.claudeActive
+        $CodexActive.IsChecked = [bool] $reloadData.codexActive
+        $FollowUp.IsChecked = [bool] $reloadData.followUp
+        foreach ($entry in $reloadData.nativeDrafts.PSObject.Properties) { $nativeDrafts[$entry.Name] = [string] $entry.Value }
+        $session = $reloadData.nativeSession
+        if ($session.Id -and $session.NativeAgent -in 'codex','claude') { Open-NativeSession $session }
     }
     Show-Status
 }
@@ -1401,7 +1540,7 @@ if ($TestMessage) {
     if ($Sections.SelectedContent -ne $roomView) { throw 'A sala não está visível.' }
     if ($state.Round.Pending.Count -ne 2) { throw 'Os dois participantes não começaram em paralelo.' }
     while ($state.Round) { Start-Sleep -Milliseconds 150; Receive-Participants }
-    if ($state.Notice -ne 'Os dois agentes responderam.') { throw $state.Notice }
+    if ($state.Notice -ne (Get-BridgeText 'Os {0} participantes responderam.' @(2))) { throw $state.Notice }
     $state.History | Select-Object -Last 5 | Format-List role,label,content
 }
 if ($Preview) {
@@ -1419,15 +1558,17 @@ if ($Preview) {
 }
 if ($TestMessage -or $Preview -or $TestCatalog) { return }
 
+. (Join-Path $PSScriptRoot 'Bridge Control.ps1')
 $ticker = [Windows.Threading.DispatcherTimer]::new()
 $ticker.Interval = [TimeSpan]::FromMilliseconds(150)
 $ticker.Add_Tick({
+    Receive-BridgeControl
     if ($state.ApprovalOpen) { return }
     Receive-NativeHistory
     Receive-NativeTurn
     Sync-OpenNativeHistory
     if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
-    Receive-Participants; Receive-Attachments; Receive-ModelCatalog
+    Receive-Participants; Receive-Attachments; Receive-ModelCatalog; Receive-BridgeMail
     Complete-WorkspaceAction; Complete-AppReload; Complete-ConnectionDiagnostics; Complete-SessionCompaction
 })
 $autoRefresh = [Windows.Threading.DispatcherTimer]::new()
@@ -1440,21 +1581,22 @@ $autoRefresh.Add_Tick({
 })
 $window.Add_Closing({
     if ($state.Reload) { $_.Cancel = $true; return }
-    if ($state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn) {
+    if ($state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob) {
         $_.Cancel = $true
-        $state.Notice = 'Aguarde a operação em andamento para fechar a sala.'
+        $state.Notice = (Get-BridgeText 'Aguarde a operação em andamento para fechar a sala.')
         Show-Status
     } else {
         try { Save-ConversationPreferences }
         catch {
             $_.Cancel = $true
-            $state.Notice = "Não foi possível salvar as preferências. $($_.Exception.Message)"
+            $state.Notice = (Get-BridgeText 'Não foi possível salvar as preferências. {0}' @(($_.Exception.Message)))
             Show-Status
         }
     }
 })
 $window.Add_Closed({
     $ticker.Stop()
+    Close-BridgeControl
     $autoRefresh.Stop()
     foreach ($job in $nativeHistoryJobs.Values) {
         if (!$job.Process.HasExited) { $job.Process.Kill() }
@@ -1486,7 +1628,18 @@ $window.Add_Loaded({
         Show-Status
     }
 })
-if ($reloadData) { $window.Add_ContentRendered({ [IO.File]::Delete($reloadFile) }) }
+if ($reloadData) {
+    $window.Add_ContentRendered({
+        if ($reloadData.language -cin 'en','pt') {
+            try { Write-ConversationFile $bridgeLanguagePath $bridgeLanguage }
+            catch {
+                $state.Notice = Get-BridgeText 'Não foi possível salvar o idioma. {0}' @($_.Exception.Message)
+                Show-Status
+            }
+        }
+        [IO.File]::Delete($reloadFile)
+    })
+}
 $primaryWorkArea = [Windows.SystemParameters]::WorkArea
 $window.Width = [Math]::Max($window.MinWidth, [Math]::Min($window.Width, $primaryWorkArea.Width))
 $window.Height = [Math]::Max($window.MinHeight, [Math]::Min($window.Height, $primaryWorkArea.Height))

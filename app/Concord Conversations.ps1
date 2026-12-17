@@ -10,7 +10,7 @@
 function Read-ConversationPreferences([string] $Path) {
     if ([IO.File]::Exists($Path)) {
         try { return ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)) }
-        catch { $state.Notice = 'Não foi possível ler as preferências salvas desta conversa.' }
+        catch { $state.Notice = (Get-BridgeText 'Não foi possível ler as preferências salvas desta conversa.') }
     }
 }
 
@@ -29,6 +29,11 @@ function Save-ConversationPreferences([string] $Name = $ConversationPicker.Selec
         codexModel = Get-ModelId $Codex
         geminiModel = Get-ModelId $Gemini
         geminiActive = [bool] $GeminiActive.IsChecked
+        qwenModel = Get-ModelId $Qwen
+        qwenActive = [bool] $QwenActive.IsChecked
+        deepseekModel = Get-ModelId $DeepSeek
+        deepseekActive = [bool] $DeepSeekActive.IsChecked
+        deepseekEffort = $DeepSeekEffort.SelectedValue
         claudeEffort = $ClaudeEffort.SelectedValue
         codexEffort = $CodexEffort.SelectedValue
         permissionProfile = $PermissionProfile.SelectedValue
@@ -75,9 +80,18 @@ function Open-Conversation([string] $Id) {
     $FollowUp.IsChecked = $false
     $ClaudeActive.IsChecked = $CodexActive.IsChecked = $true
     $GeminiActive.IsChecked = [bool] $saved.geminiActive
+    $QwenActive.IsChecked = [bool] $saved.qwenActive
+    $DeepSeekActive.IsChecked = [bool] $saved.deepseekActive
     Select-ConversationModel $Claude $(if ($saved.claudeModel) { $saved.claudeModel } else { 'sonnet' })
     Select-ConversationModel $Codex $(if ($saved.codexModel) { $saved.codexModel } else { 'gpt-6.1-terra' })
     Select-ConversationModel $Gemini $(if ($saved.geminiModel) { $saved.geminiModel } else { 'gemini-4-carbon-medium' })
+    Select-ConversationModel $Qwen $(if ($saved.qwenModel) { $saved.qwenModel } else { 'qwen-configured' })
+    Select-ConversationModel $DeepSeek $(if ($saved.deepseekModel) { $saved.deepseekModel } else { 'deepseek-v4-pro' })
+    Update-EffortPicker 'deepseek' $DeepSeek $DeepSeekEffort
+    $DeepSeekEffort.SelectedIndex = 0
+    if ($saved.deepseekEffort -in @($DeepSeekEffort.Items | ForEach-Object Tag | Where-Object { $_ })) {
+        $DeepSeekEffort.SelectedValue = $saved.deepseekEffort
+    }
     $ClaudeEffort.SelectedIndex = $CodexEffort.SelectedIndex = 0
     if ($saved.claudeEffort -or $saved.codexEffort) {
         $state.RestoreEfforts = @{ claude = $saved.claudeEffort; codex = $saved.codexEffort }
@@ -104,7 +118,11 @@ function Load-ConversationList([string] $Preferred = '') {
     $original = Read-ConversationPreferences ($state.ConversationBase + '.settings.json')
     $first = [Windows.Controls.ComboBoxItem]::new()
     $first.Tag = 'original'
-    $first.Content = if ($original.name) { $original.name } elseif ([IO.File]::Exists($state.ConversationBase + '.json')) { 'Conversa anterior' } else { 'Conversa principal' }
+    $first.Content = if ($original.name -in 'Conversa principal','Main conversation') { Get-BridgeText 'Conversa principal' }
+        elseif ($original.name -in 'Conversa anterior','Previous conversation') { Get-BridgeText 'Conversa anterior' }
+        elseif ($original.name) { $original.name }
+        elseif ([IO.File]::Exists($state.ConversationBase + '.json')) { Get-BridgeText 'Conversa anterior' }
+        else { Get-BridgeText 'Conversa principal' }
     $null = $ConversationPicker.Items.Add($first)
     $baseName = [IO.Path]::GetFileName($state.ConversationBase)
     $pattern = '^' + [regex]::Escape($baseName) + '\.([a-f0-9]{32})\.settings\.json$'
@@ -114,7 +132,7 @@ function Load-ConversationList([string] $Preferred = '') {
         $preferences = Read-ConversationPreferences $file.FullName
         $item = [Windows.Controls.ComboBoxItem]::new()
         $item.Tag = $id
-        $item.Content = if ($preferences.name) { $preferences.name } else { 'Conversa' }
+        $item.Content = if ($preferences.name) { $preferences.name } else { (Get-BridgeText 'Conversa') }
         if ($preferences.parent) { $state.ConversationParents[$id] = [string] $preferences.parent }
         $null = $ConversationPicker.Items.Add($item)
     }
@@ -134,7 +152,7 @@ function Restore-ConversationModels {
                 ($_.id -replace '(?i)^GPT', '' -replace '[^a-zA-Z0-9]', '') -eq $key
             } | Select-Object -First 1
             if ($model) { Select-ConversationModel $pair.Picker $model.id }
-            else { $state.Notice = "Não foi possível localizar $label no catálogo. Escolha o modelo antes de enviar." }
+            else { $state.Notice = (Get-BridgeText 'Não foi possível localizar {0} no catálogo. Escolha o modelo antes de enviar.' @($label)) }
         }
         $state.LegacyModels = $null
     }
@@ -143,7 +161,7 @@ function Restore-ConversationModels {
                         @{ Picker = $CodexEffort; Level = $state.RestoreEfforts.codex })) {
         if (!$pair.Level) { continue }
         if (@($pair.Picker.Items | Where-Object Tag -eq $pair.Level).Count) { $pair.Picker.SelectedValue = $pair.Level }
-        else { $state.Notice = 'Um nível de esforço salvo está indisponível. O app selecionou Padrão.' }
+        else { $state.Notice = (Get-BridgeText 'Um nível de esforço salvo está indisponível. O app selecionou Padrão.') }
     }
     $state.RestoreEfforts = $null
 }
@@ -163,7 +181,7 @@ if (!$state.ConversationParents) { $state.ConversationParents = @{} }
 
 # Sessions and sub-sessions: each conversation may carry a "parent" id in its settings file.
 # The hidden ConversationPicker stays the source of truth; the right sidebar tree mirrors it.
-function New-RoomSession([switch] $Sub) {
+function New-RoomSession([switch] $Sub, [string] $Name) {
     if (!$NewConversation.IsEnabled) { return }
     $parent = ''
     if ($Sub) {
@@ -171,14 +189,19 @@ function New-RoomSession([switch] $Sub) {
         # Keep two levels: a sub-session created from another sub-session goes under the same session.
         $parent = if ($state.ConversationParents[$state.ConversationId]) { $state.ConversationParents[$state.ConversationId] } else { $state.ConversationId }
     }
-    $title = if ($Sub) { 'Nova subsessão' } else { 'Nova sessão' }
-    $entry = Read-ConcordFields $title @(@{ Key = 'name'; Label = $(if ($Sub) { 'Nome da subsessão' } else { 'Nome da sessão' }) })
-    if (!$entry -or !$entry.name) { return }
+    $title = if ($Sub) { (Get-BridgeText 'Nova subsessão') } else { (Get-BridgeText 'Nova sessão') }
+    if (!$Name) {
+        $entry = Read-ConcordFields $title @(@{ Key = 'name'; Label = $(if ($Sub) { (Get-BridgeText 'Nome da subsessão') } else { (Get-BridgeText 'Nome da sessão') }) })
+        if (!$entry -or !$entry.name) { return }
+        $Name = $entry.name
+    }
     $item = [Windows.Controls.ComboBoxItem]::new()
     $item.Tag = [Guid]::NewGuid().ToString('N')
-    $item.Content = $entry.name.Substring(0, [Math]::Min(70, $entry.name.Length))
+    $item.Content = $Name.Substring(0, [Math]::Min(70, $Name.Length))
     $preferences = @{ name = $item.Content; claudeModel = Get-ModelId $Claude; codexModel = Get-ModelId $Codex
         geminiModel = Get-ModelId $Gemini; geminiActive = [bool] $GeminiActive.IsChecked
+        qwenModel = Get-ModelId $Qwen; qwenActive = [bool] $QwenActive.IsChecked
+        deepseekModel = Get-ModelId $DeepSeek; deepseekActive = [bool] $DeepSeekActive.IsChecked; deepseekEffort = $DeepSeekEffort.SelectedValue
         claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue }
     if ($parent) {
         $preferences.parent = $parent
@@ -195,7 +218,7 @@ function Sync-SessionTree {
     $state.SyncingTree = $true
     try {
         if (!$state.BridgeSessionFolder) {
-            $state.BridgeSessionFolder = New-SessionNode 'Salas do Bridge'
+            $state.BridgeSessionFolder = New-SessionNode (Get-BridgeText 'Salas do Bridge')
             [void] $SessionTree.Items.Add($state.BridgeSessionFolder)
             Add-NativeSessionFolders
         }
@@ -249,7 +272,7 @@ function Sync-SessionTree {
                 [void] $owner.Items.Add($node)
                 $node.IsExpanded = $searching -or $expanded[$row.Id]
             }
-            if (!$ordered.Count -and $searching) { [void] $group.Items.Add((New-SessionNode 'Nenhum resultado')) }
+            if (!$ordered.Count -and $searching) { [void] $group.Items.Add((New-SessionNode (Get-BridgeText 'Nenhum resultado'))) }
             $group.IsExpanded = $true
         }
         if (!$state.NativeHistory -and $state.ConversationId -and $state.SessionNodes.ContainsKey([string] $state.ConversationId)) {
@@ -262,8 +285,8 @@ function Sync-SessionTree {
 
 function Set-ConcordSessionsVisible([bool] $Show) {
     $SessionSidebar.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
-    $ToggleSessions.Content = if ($Show) { '‹ Sessões' } else { 'Sessões ›' }
-    $ToggleSessions.ToolTip = if ($Show) { 'Ocultar sessões' } else { 'Mostrar sessões' }
+    $ToggleSessions.Content = if ($Show) { (Get-BridgeText '‹ Sessões') } else { (Get-BridgeText 'Sessões ›') }
+    $ToggleSessions.ToolTip = if ($Show) { (Get-BridgeText 'Ocultar sessões') } else { (Get-BridgeText 'Mostrar sessões') }
 }
 
 $NewConversation.Add_Click({ New-RoomSession })
@@ -308,12 +331,6 @@ if ($SessionTree) {
         elseif ($RoomShell.ActualWidth -lt 1050 -and $SessionSidebar.Visibility -eq 'Visible') { Set-ConcordContextVisible $false }
     })
     $ChatColumn.Add_SizeChanged({
-        $columns = if ($ChatColumn.ActualWidth -lt 640) { 1 } elseif ($ChatColumn.ActualWidth -lt 780) { 2 } else { 3 }
-        $AgentPickers.Columns = $columns
-        for ($index = 0; $index -lt $AgentPickers.Children.Count; $index++) {
-            $right = if ($index % $columns -eq $columns - 1) { 0 } else { 6 }
-            $AgentPickers.Children[$index].Margin = [Windows.Thickness]::new(0, 0, $right, 4)
-        }
         $fileBelow = $ChatColumn.ActualWidth -lt 790
         [Windows.Controls.Grid]::SetRow($DraftFiles, [int] $fileBelow)
         [Windows.Controls.Grid]::SetColumn($DraftFiles, [int] (!$fileBelow))
