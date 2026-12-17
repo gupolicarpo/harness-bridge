@@ -155,8 +155,13 @@ export async function withComposioConnect(provider, saved, operation) {
       return reply.data;
     };
     if (!operation) return credentials;
-    try { return { ...await operation(request), savedConnection: credentials }; }
-    catch (error) { return { error: error.message, savedConnection: credentials }; }
+    return { ...await operation(request), savedConnection: credentials };
+  } catch (error) {
+    if (!saved) throw error;
+    return {
+      error: error.message,
+      ...(credentials.tokens !== saved.tokens && { savedConnection: credentials }),
+    };
   } finally {
     await client.close();
   }

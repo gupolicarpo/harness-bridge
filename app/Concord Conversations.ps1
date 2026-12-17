@@ -1,4 +1,4 @@
-﻿function Write-ConversationFile([string] $Path, [string] $Text) {
+function Write-ConversationFile([string] $Path, [string] $Text) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
         [IO.File]::WriteAllText($temporary, $Text, [Text.UTF8Encoding]::new($false))
@@ -55,6 +55,7 @@ function Select-ConversationModel($Picker, [string] $Id) {
 }
 
 function Open-Conversation([string] $Id) {
+    Close-BridgeAgent
     Close-NativeSession
     Stop-RoomSpeech
     $state.ConversationId = $Id
@@ -218,9 +219,11 @@ function Sync-SessionTree {
     $state.SyncingTree = $true
     try {
         if (!$state.BridgeSessionFolder) {
+            $SessionTree.Items.Remove($AgentFolder)
             $state.BridgeSessionFolder = New-SessionNode (Get-BridgeText 'Salas do Bridge')
             [void] $SessionTree.Items.Add($state.BridgeSessionFolder)
             Add-NativeSessionFolders
+            [void] $SessionTree.Items.Add($AgentFolder)
         }
         $group = $state.BridgeSessionFolder
         $searching = [bool] $SessionSearch.Text.Trim()
@@ -314,6 +317,7 @@ if ($SessionTree) {
             return
         }
         if (!$tag -or !$state.SessionNodes.ContainsKey([string] $tag)) { return }
+        Close-BridgeAgent
         Close-NativeSession
         $id = [string] $tag
         if ($id -eq $state.ConversationId) { return }
@@ -331,12 +335,7 @@ if ($SessionTree) {
         elseif ($RoomShell.ActualWidth -lt 1050 -and $SessionSidebar.Visibility -eq 'Visible') { Set-ConcordContextVisible $false }
     })
     $ChatColumn.Add_SizeChanged({
-        $fileBelow = $ChatColumn.ActualWidth -lt 790
-        [Windows.Controls.Grid]::SetRow($DraftFiles, [int] $fileBelow)
-        [Windows.Controls.Grid]::SetColumn($DraftFiles, [int] (!$fileBelow))
-        $DraftFiles.MaxWidth = if ($fileBelow) { [double]::PositiveInfinity } else { 184 }
-        $DraftFiles.Margin = if ($fileBelow) { '0,5,0,0' } else { '5,0,0,0' }
-        $ProjectBadge.Visibility = if ($ChatColumn.ActualWidth -lt 790) { 'Collapsed' } else { 'Visible' }
+        Show-Status
     })
     $ToggleSessions.Add_Click({
         $show = $SessionSidebar.Visibility -ne 'Visible'

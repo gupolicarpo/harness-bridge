@@ -33,11 +33,13 @@ function Get-BridgeControlState {
         nativeSession = $state.NativeHistory.Id; nativeAgent = $state.NativeHistory.NativeAgent
         busy = [bool] (!$ConversationPicker.IsEnabled -or $state.Recording -or $state.ApprovalOpen)
         pending = @($state.Round.Pending.Keys | Where-Object { $_ })
-        status = $StatusLine.Text; nativeStatus = $NativeHistoryStatus.Text
+        status = if ($state.AgentView) { $AgentConversationStatus.Text } else { $StatusLine.Text }
+        nativeStatus = $NativeHistoryStatus.Text; agentView = $state.AgentView
         projectMode = [bool] $ProjectMode.IsChecked; permission = $PermissionProfile.SelectedValue
         followUp = [bool] $FollowUp.IsChecked; participants = @($participants)
         attachments = @($state.Attachments | ForEach-Object name)
         diagnosticsReady = [bool] $state.LastConnectionDiagnostics
+        agentsMenuOpen = [bool] ($AgentFolder.IsVisible -and $AgentFolder.IsExpanded)
     }
 }
 
@@ -48,7 +50,7 @@ function Assert-BridgeControlIdle {
 }
 
 function Assert-BridgeControlRoom($ArgsObject) {
-    if ($state.NativeHistory -or $state.Workspace -ine $ArgsObject.workspace -or $state.ConversationId -cne $ArgsObject.room) {
+    if ($state.NativeHistory -or $state.AgentView -or $state.Workspace -ine $ArgsObject.workspace -or $state.ConversationId -cne $ArgsObject.room) {
         throw 'A sala ativa mudou. Consulte bridge_status antes de continuar.'
     }
 }
@@ -71,10 +73,12 @@ function Invoke-BridgeControl($Request) {
         }
         'read' {
             $limit = if ($argsObject.limit) { [Math]::Min(40, [Math]::Max(1, [int] $argsObject.limit)) } else { 12 }
-            $items = if ($state.NativeHistory) { @($NativeHistoryMessages.ItemsSource) } else { $state.History }
+            $items = if ($state.AgentView) { @($AgentConversationMessages.ItemsSource) }
+                elseif ($state.NativeHistory) { @($NativeHistoryMessages.ItemsSource) } else { $state.History }
             return @{
-                room = $state.ConversationId; nativeSession = $state.NativeHistory.Id; workspace = $state.Workspace
-                status = if ($state.NativeHistory) { $NativeHistoryStatus.Text } else { $StatusLine.Text }
+                room = $state.ConversationId; nativeSession = $state.NativeHistory.Id; workspace = $state.Workspace; agentView = $state.AgentView
+                status = if ($state.AgentView) { $AgentConversationStatus.Text }
+                    elseif ($state.NativeHistory) { $NativeHistoryStatus.Text } else { $StatusLine.Text }
                 messages = @($items | Where-Object { $_ } | Select-Object -Last $limit | ForEach-Object {
                     $body = [string] $_.content
                     @{ role = $_.role; label = $_.label; content = $body.Substring(0, [Math]::Min(4000, $body.Length)); truncated = $body.Length -gt 4000 }
@@ -178,7 +182,9 @@ function Invoke-BridgeControl($Request) {
             $Draft.Text = $argsObject.message
             if (!$Send.IsEnabled) { throw $StatusLine.Text }
             Submit-RoomMessage
-            if (!$state.Round -and !$state.MailJob) { throw $state.Notice }
+            if ($argsObject.message.Trim() -match '^/web(?:\s|$)') {
+                if (!$state.WebJob -and $argsObject.message.Trim() -ne '/web') { throw $state.WebNotice }
+            } elseif (!$state.Round -and !$state.MailJob) { throw $state.Notice }
         }
         'email-connect' {
             Show-BridgeMailMenu ([string] $argsObject.provider)
@@ -210,9 +216,20 @@ function Invoke-BridgeControl($Request) {
         }
         'view' {
             switch ($argsObject.view) {
-                'room' { Close-NativeSession; $Sections.SelectedItem = $RoomTab }
+                'room' { Close-BridgeAgent; Close-NativeSession; $Sections.SelectedItem = $RoomTab }
+                'web-research' { Open-BridgeAgent 'web' }
+                'email' { Open-BridgeAgent 'email' }
                 'project' { $Sections.SelectedItem = $WorkspaceTab }
                 'context' { Set-ConcordContextVisible $true }
+                'agents' {
+                    if ($SessionSidebar.Visibility -ne 'Visible') {
+                        if ($RoomShell.ActualWidth -lt 1050) { Set-ConcordContextVisible $false }
+                        Set-ConcordSessionsVisible $true
+                        Sync-SessionSidebar
+                    }
+                    $AgentFolder.IsExpanded = $true
+                    $AgentFolder.BringIntoView()
+                }
             }
         }
         'window' {

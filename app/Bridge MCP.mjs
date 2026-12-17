@@ -142,7 +142,7 @@ tool('diagnostics', 'Start the Bridge connection diagnostic without sending a mo
 tool('diagnostics_result', 'Read the completed connection report, or see if it is still running.', {}, 'diagnostics-result', true);
 tool('refresh_project', 'Refresh the existing Concord project resources for the current folder.', { workspace }, 'project-refresh');
 tool('project_status', 'Read the project resources panel status, agents, and task summaries.', {}, 'project-status', true);
-tool('show_view', 'Show the room, project resources, or context panel.', { view: z.enum(['room', 'project', 'context']) }, 'view');
+tool('show_view', 'Show the room, project resources, context panel, Agents menu, or a specialist conversation.', { view: z.enum(['room', 'project', 'context', 'agents', 'web-research', 'email']) }, 'view');
 tool('window', 'Show, minimize or reload the current window when idle.', { mode: z.enum(['show', 'minimize', 'reload']) }, 'window');
 
 await server.connect(new StdioServerTransport());

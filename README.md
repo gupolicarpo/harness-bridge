@@ -12,7 +12,8 @@ One message asks for a name and tagline for an accessible UI library. Codex, Cla
 
 ## What you can do
 
-- **Run a shared room.** Choose who answers each message and select the model and reasoning effort available to each agent. Enable a reply round when you want the agents to comment on one another's answers.
+- **Run a shared room.** Open **Participants** to choose who answers, which model they use, and their reasoning effort. Enable follow-ups when you want the agents to comment on one another's answers.
+- **Run an approved workflow.** Generate a plan, assign individual subtasks, and approve them before the agents edit project files.
 - **Work in a local folder.** Codex and Claude Code can use their native tools and surface permission requests. Gemini can read project files through Antigravity CLI in this version. Gemini calls use your Google account with credit overages disabled.
 - **Reopen native conversations.** Browse recent local Codex and Claude Code sessions, read their history, and continue the same session from the Bridge. Open histories sync automatically.
 - **Stay organized.** Bridge rooms, Codex sessions, and Claude Code sessions have separate sidebar groups. Search by title or folder, right-click to pin a conversation, and look for the yellow unread dot. It turns blue after the history loads.
@@ -41,7 +42,7 @@ Harness Bridge is available in English and Brazilian Portuguese. Use **English /
    ```
 
 4. Open **Abrir Harness Bridge.cmd**. The first launch builds the launcher with the Windows .NET Framework 4.x compiler. After that you can open **app/Harness Bridge.exe** directly.
-5. In **Sessions** (**Sessões**), choose **+ Session** (**+ Sessão**) to create a room. Mark the agents you want, pick their models, and press **Ctrl+Enter** to send. To work in a project folder, choose **Open folder** (**Abrir pasta**) and enable **Work in folder** (**Trabalhar na pasta**).
+5. In **Sessions** (**Sessões**), choose **+ Session** (**+ Sessão**) to create a room. Open **Participants** (**Participantes**) in the room header, choose the agents and models, and press **Ctrl+Enter** to send. To work on project files, choose **Open folder** (**Abrir pasta**) and enable **Work in folder** (**Trabalhar na pasta**) under **Sources and context**.
 
 For QwenCloud Token Plan credits, set up **QwenCloud → Token Plan → Singapore** in Qwen Code using the plan-specific key. Select **Default** (**Padrão**) in the Bridge to use the model already configured in Qwen Code. The Bridge launches the bundled runtime and passes the conversation through it. Qwen can answer in the room and review project files in plan mode. [Official Qwen Code setup](https://docs.qwencloud.com/developer-guides/clients-and-developer-tools/qwen-code)
 
@@ -51,15 +52,36 @@ Enable **DeepSeek** in the room and choose **V4 Pro** or **V4.1 Flash** and a re
 
 ## How it works
 
-The Bridge coordinates the discussion and saves room history locally. Each official client handles authentication, model execution, and its own session. The clients run on your computer and communicate with their providers for inference. With **Include follow-ups** (**Incluir réplicas**) enabled, the Bridge sends one additional turn to each selected agent after the first responses arrive.
+The Bridge coordinates the discussion and saves room history locally. Each official client handles authentication, model execution, and its own session. The clients run on your computer and communicate with their providers for inference. With **Include follow-ups** (**Incluir réplicas**) enabled, the Bridge sends one additional turn to each selected agent after the first responses arrive. Room settings, including permissions and read-aloud, are in **Sources and context**. The composer shows whether the next turn will work in the folder or include follow-ups.
 
 In the sidebar, **Codex** and **Claude Code** each show up to 100 recent native sessions. Opening a session shows up to 160 recent text messages. A new message sent from that view goes to the existing native session. Gemini currently joins Bridge rooms through Antigravity CLI.
 
 Room history, preferences, and prepared attachments live under `%LOCALAPPDATA%\HarnessBridge`. If you want shared tasks and project status, open **Project resources** (**Recursos do projeto**), select a Git repository, and click **Set up folder** (**Preparar pasta**). This feature uses [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp).
 
+## Project workflows
+
+Open **Workflows** (**Fluxos**) in a project and turn on **Enable workflows for this project**. New projects start with workflows off. The switch is saved for each project. Turning it off hides the room shortcut and blocks planning and approval while keeping pending plans and run history available.
+
+1. Choose a harness, model, and supported effort for each stage of **Plan → Implement → Review**. The Implement selection supplies the initial assignee for each suggested subtask.
+2. Enter a task and click **Generate plan**. From a Bridge Room, you can also choose **Run as workflow** and select the room messages to include.
+3. Review the AI's suggestions. Add, edit, or remove subtasks and choose a harness, model, and effort for each. Use **Save plan** to return to a pending plan later.
+4. Click **Approve plan and implement** to start work on the project files. The Bridge runs approved subtasks in order and passes their reports to the reviewer.
+
+Planning and review can use Claude Code, Codex, or Gemini through Antigravity and access the project in read-only mode. Implementation subtasks use Claude Code or Codex with permission to edit the project folder. Every run has its own local history with its plan, assignments, and results. Model calls use the selected clients' existing accounts and quotas.
+
+## Specialist conversations
+
+Every specialist under **Agents** has its own conversation, local history, and draft. For new specialists, use `Register-BridgeAgent` with a stable ID to create the sidebar entry and session, and use `Add-BridgeAgentMessage` with that ID to record requests and replies.
+
+In the Email agent, use `/compose <instructions>` with Claude Code or Codex to draft a message in that conversation. Choose the model and effort there. The drafting harness receives only those instructions. Mailbox searches and actions still run through the configured mail connector. Model preferences are saved separately for each specialist.
+
+### Web Research
+
+Expand **Agents → Web Research** and choose **New search**. A `/web <question>` typed in a Bridge room also switches to the specialist. Choose the harness, model, and supported effort level inside Web Research. The Bridge uses your signed-in Claude Code, Codex, or Gemini (Antigravity) account with native public web tools. Questions and results stay in the local Web Research conversation.
+
 ## Gmail and Outlook in the room
 
-The room can search one Gmail account and one Outlook account. Click **Email** beside **Attach** to connect each account in your browser. Send `/email invoice` to search by subject in both accounts. Results show the provider, date, sender and subject, with up to eight matches per account. The Bridge saves these results in the local room history and excludes them from prompts sent to the room's models. [Gmail message search](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) · [Microsoft Graph message search](https://learn.microsoft.com/en-us/graph/search-query-parameter)
+The room can search one Gmail account and one Outlook account. Expand **Agents** in the left sidebar, just after **Claude Code**, then expand **Email**. Choose **Email accounts** to connect each account in your browser. Choose **Search email** to start a search, or send `/email invoice` to search by subject in both accounts. Results show the provider, date, sender and subject, with up to eight matches per account. Search results stay in the local history of the view where you requested them. Mail results are excluded from the room's automatic model context. [Gmail message search](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) · [Microsoft Graph message search](https://learn.microsoft.com/en-us/graph/search-query-parameter)
 
 ### Through Composio
 
@@ -93,6 +115,18 @@ Choose **Connect Gmail directly** or **Connect Outlook directly** to use your ow
 2. **Outlook.** In Microsoft Entra, register an app that supports both organizational accounts and personal Microsoft accounts. Add **Mobile and desktop applications** as a platform with redirect URI `http://localhost`. Under **API permissions**, add the delegated Microsoft Graph permission `Mail.Read`. Copy the **Application (client) ID** into **Email → Connect Outlook**. A work or school account may require organizational consent. [Microsoft app registration](https://learn.microsoft.com/en-us/graph/auth-register-app-v2) · [Microsoft Graph permissions](https://learn.microsoft.com/en-us/graph/permissions-reference#mailread)
 
 Refresh tokens are protected by Windows for the current desktop user. **Disconnect** removes the saved connection from the Bridge. Previously displayed matches remain in the local room history.
+
+## Ask for a second opinion
+
+Use **Ask for a second opinion** below a room reply. Choose the reviewer and preview the text that will be sent. The review uses room permissions and resources by default. Choose **Restricted review** when you want a read-only review without shared MCPs.
+
+## Share MCP servers and skills in a room
+
+Open the room's **Sources and context** sidebar and choose **Room MCPs and skills**. Import a JSON file with an `mcpServers` object or select a `SKILL.md` file. Check the entries you want and click **Apply**. The room saves file references locally and applies the selection to Claude Code, Codex, and Gemini on the next send.
+
+The Bridge registers imported MCP servers under a `bridge_` prefix. A server entry can specify a local `command`, `args`, and `env`, or a Streamable HTTP `url` and optional `headers`. Keep private configurations outside the repository. The clients apply their own approval rules. An optional `autoApprove` list names individual tools that the user wants to preapprove for that imported server. The room's read-only profile and restricted reviews exclude imported MCPs.
+
+Shared skills in this panel send the selected Markdown as instructions. The Bridge does not install plugins or resolve a skill's bundled scripts and assets. Removing or unchecking a skill stops sending those instructions on new requests. Replies already displayed remain in the conversation.
 
 ## Control Harness Bridge with MCP
 

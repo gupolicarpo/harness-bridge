@@ -105,6 +105,7 @@ function Add-NativeSessionFolders {
 function Open-NativeSession($Tag) {
     if ($state.NativeTurn) { return }
     if ($Tag.Refresh) { Start-NativeHistoryRead $Tag.NativeAgent; return }
+    Close-BridgeAgent
     Close-NativeSession
     Stop-RoomSpeech
     $state.NativeHistory = $Tag

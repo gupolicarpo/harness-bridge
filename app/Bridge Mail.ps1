@@ -56,21 +56,36 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
         $action = @{ Provider = $ConnectProvider; Kind = 'keyless' }
     } else {
         $actions = [ordered] @{}
+        $actions[(Get-BridgeText 'Selecione uma ação…')] = $null
+        $accountStatus = foreach ($provider in $mailProviders.Keys) {
+            $name = $mailProviders[$provider]
+            if ([IO.File]::Exists((Get-BridgeMailPath $provider))) {
+                Get-BridgeText '{0} · Conexão salva' @($name)
+            } else {
+                Get-BridgeText '{0} · Sem conexão salva' @($name)
+            }
+        }
         foreach ($provider in $mailProviders.Keys) {
             $name = $mailProviders[$provider]
-            $actions[(Get-BridgeText 'Conectar {0} pelo Composio' @($name))] = @{ Provider = $provider; Kind = 'keyless' }
-            $actions[(Get-BridgeText 'Conectar {0} pela chave do projeto Composio' @($name))] = @{ Provider = $provider; Kind = 'composio' }
-            $actions[(Get-BridgeText 'Conectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
-            if ([IO.File]::Exists((Get-BridgeMailPath $provider))) {
+            $saved = [IO.File]::Exists((Get-BridgeMailPath $provider))
+            if ($saved) {
+                $actions[(Get-BridgeText 'Reconectar {0} pelo Composio' @($name))] = @{ Provider = $provider; Kind = 'keyless' }
+                $actions[(Get-BridgeText 'Reconectar {0} pela chave do projeto Composio' @($name))] = @{ Provider = $provider; Kind = 'composio' }
+                $actions[(Get-BridgeText 'Reconectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
                 $actions[(Get-BridgeText 'Desconectar {0}' @($name))] = @{ Provider = $provider; Kind = 'disconnect' }
+            } else {
+                $actions[(Get-BridgeText 'Conectar {0} pelo Composio' @($name))] = @{ Provider = $provider; Kind = 'keyless' }
+                $actions[(Get-BridgeText 'Conectar {0} pela chave do projeto Composio' @($name))] = @{ Provider = $provider; Kind = 'composio' }
+                $actions[(Get-BridgeText 'Conectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
             }
         }
         $actions[(Get-BridgeText 'Configurar Composio')] = @{ Kind = 'key' }
         $entry = Read-ConcordFields (Get-BridgeText 'E-mail') @(
-            @{ Key = 'action'; Label = (Get-BridgeText 'Contas de e-mail'); Choices = @($actions.Keys) }
+            @{ Key = 'action'; Label = ($accountStatus -join [Environment]::NewLine); Choices = @($actions.Keys) }
         )
         if (!$entry) { return }
         $action = $actions[$entry.action]
+        if (!$action) { return }
     }
     $provider = $action.Provider
     $lock = $null
@@ -121,7 +136,7 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
     }
 }
 
-function Start-BridgeMailSearch([string] $Query) {
+function Start-BridgeMailSearch([string] $Query, [switch] $FromAgent) {
     $operation = 'search'
     $target = $null
     $fields = @{}
@@ -155,7 +170,7 @@ function Start-BridgeMailSearch([string] $Query) {
     $failures = [Collections.Generic.List[string]]::new()
     try {
         $lock = Open-BridgeMailLock
-        $roomLock = Open-RoomOperationLock
+        if (!$FromAgent) { $roomLock = Open-RoomOperationLock }
         foreach ($provider in $mailProviders.Keys) {
             if ($target -and $provider -ne $target) { continue }
             try {
@@ -188,12 +203,17 @@ function Start-BridgeMailSearch([string] $Query) {
             $state.Notice = if ($failures.Count) { $failures -join ' ' } else { Get-BridgeText 'Conecte Gmail e Outlook pelo botão E-mail.' }
             return
         }
-        Load-History
-        $display = if ($target) { "/email $operation $target" } else { $Draft.Text.Trim() }
-        Add-Message 'mail-query' (Get-BridgeText 'Você') $display
-        $Draft.Clear()
-        Save-ConversationPreferences
-        $state.MailJob = @{ Mode = 'search'; Lock = $lock; RoomLock = $roomLock; Calls = $calls; Failures = $failures }
+        $display = if ($target) { "/email $operation $target" } elseif ($FromAgent) { $Query } else { $Draft.Text.Trim() }
+        if ($FromAgent) {
+            Add-BridgeAgentMessage 'email' 'mail-query' (Get-BridgeText 'Você') $display
+            $AgentConversationDraft.Clear()
+        } else {
+            Load-History
+            Add-Message 'mail-query' (Get-BridgeText 'Você') $display
+            $Draft.Clear()
+            Save-ConversationPreferences
+        }
+        $state.MailJob = @{ Mode = 'search'; FromAgent = [bool] $FromAgent; Lock = $lock; RoomLock = $roomLock; Calls = $calls; Failures = $failures }
         $lock = $roomLock = $null
         $state.Notice = if ($target) { Get-BridgeText 'Processando a ação de e-mail…' } else { Get-BridgeText 'Pesquisando nas contas de e-mail…' }
     } catch {
@@ -275,7 +295,12 @@ function Receive-BridgeMail {
             }
         }
         if ($job.Mode -eq 'search') {
-            Add-Message 'mail' (Get-BridgeText 'E-mail') ($sections -join ([Environment]::NewLine * 2))
+            $reply = $sections -join ([Environment]::NewLine * 2)
+            if ($job.FromAgent) {
+                Add-BridgeAgentMessage 'email' 'mail' (Get-BridgeText 'E-mail') $reply
+            } else {
+                Add-Message 'mail' (Get-BridgeText 'E-mail') $reply
+            }
             $state.Notice = ''
         }
     } finally {
