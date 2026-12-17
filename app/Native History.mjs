@@ -34,22 +34,29 @@ function sessionTitle(value, fallback) {
   return typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim().slice(0, 130) : fallback;
 }
 
-export async function nativeHistory({ agent, action, id, directory }, codex) {
+export async function nativeHistory({ agent, action, id, directory, name }, codex) {
   if (agent !== 'claude' && agent !== 'codex') throw new Error('Harness desconhecido.');
   const listing = action === 'native-list';
   if (!listing && (typeof id !== 'string' || !uuid.test(id))) throw new Error('Sessão inválida.');
   const known = await bridgeSessions(directory);
   if (!listing && known.has(id.toLowerCase())) throw new Error('Abra esta sessão pela sala do Bridge.');
+  const renaming = action === 'native-rename';
+  if (renaming && (typeof name !== 'string' || !name.trim() || name.length > 130 || /[\r\n]/.test(name))) {
+    throw new Error('Nome de sessão inválido.');
+  }
   const label = agent === 'claude' ? 'Claude Code' : 'Codex';
   let entries;
   if (agent === 'claude') {
-    // These SDK functions only read the installed Claude Code session store.
     const require = createRequire(import.meta.url);
     const sdk = pathToFileURL(require.resolve('@anthropic-ai/claude-agent-sdk'));
-    const { listSessions, getSessionMessages, getSessionInfo } = await import(sdk);
-    if (action === 'native-target') {
+    const { listSessions, getSessionMessages, getSessionInfo, renameSession } = await import(sdk);
+    if (action === 'native-target' || renaming) {
       const session = await getSessionInfo(id);
       if (!session?.cwd) throw new Error('O Claude Code não encontrou a pasta da sessão.');
+      if (renaming) {
+        await renameSession(id, name.trim(), { dir: session.cwd });
+        return { session: id, name: name.trim() };
+      }
       return { cwd: session.cwd };
     }
     entries = listing
@@ -60,10 +67,14 @@ export async function nativeHistory({ agent, action, id, directory }, codex) {
       : (await getSessionMessages(id)).filter(entry => !entry.parent_tool_use_id).map(entry => ({
           role: entry.type === 'user' ? 'user' : 'agent', content: text(entry.message?.content),
         }));
-  } else if (action === 'native-target') {
+  } else if (action === 'native-target' || renaming) {
     const { thread } = await codex('thread/read', { threadId: id });
     if (thread.status?.type === 'active') throw new Error('Já existe uma resposta em andamento nessa sessão.');
     if (!thread.cwd) throw new Error('O Codex não encontrou a pasta da sessão.');
+    if (renaming) {
+      await codex('thread/name/set', { threadId: id, name: name.trim() });
+      return { session: id, name: name.trim() };
+    }
     return { cwd: thread.cwd };
   } else if (listing) {
     const result = await codex('thread/list', {

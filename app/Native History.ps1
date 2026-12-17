@@ -5,6 +5,157 @@ $nativeFolderSignatures = @{}
 $nativeLabels = @{ claude = 'Claude Code'; codex = 'Codex' }
 $nativeDrafts = @{}
 
+$nativeSlashCommands = [ordered] @{
+    compact = @{ Label = 'Compactar sessão' }
+    rename = @{ Label = 'Renomear sessão original' }
+    copy = @{ Label = 'Copiar resposta' }
+    diff = @{ Label = 'Ver alterações' }
+    resume = @{ Label = 'Buscar sessões' }
+    refresh = @{ Label = '↻ Atualizar histórico' }
+    status = @{ Label = 'Detalhes da sessão original'; Agent = 'codex' }
+    terminal = @{ Label = 'Abrir terminal nativo' }
+    desktop = @{ Label = 'Abrir esta conversa no Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    pet = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    usage = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    'ide-context' = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    memories = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    persistent = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    cloud = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+    'cloud-environment' = @{ Label = 'Codex Desktop'; Agent = 'codex'; Desktop = $true }
+}
+
+function Update-NativeCommandMenu([switch] $Open) {
+    $text = $NativeDraft.Text
+    if ($state.NativeCommandDismissed -ne $text) { $state.NativeCommandDismissed = $null }
+    if (!$state.NativeHistory -or $state.NativeTurn -or
+        (!$Open -and (!$NativeDraft.IsKeyboardFocusWithin -or $state.NativeCommandDismissed -eq $text)) -or
+        $text -notmatch '^\s*/([a-z0-9-]*)$') {
+        $NativeCommandPopup.IsOpen = $false
+        return
+    }
+
+    $prefix = $Matches[1]
+    $agent = $state.NativeHistory.NativeAgent
+    $NativeCommandList.ItemsSource = @(foreach ($entry in $nativeSlashCommands.GetEnumerator()) {
+        if ($entry.Key.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+            (!$entry.Value.Agent -or $entry.Value.Agent -eq $agent)) {
+            [pscustomobject] @{ Command = $entry.Key; Caption = "/$($entry.Key)  ·  $(Get-BridgeText $entry.Value.Label)" }
+        }
+    })
+    $NativeCommandList.SelectedIndex = if ($NativeCommandList.Items.Count) { 0 } else { -1 }
+    $NativeCommandPopup.IsOpen = $NativeCommandList.Items.Count -gt 0
+}
+
+function Select-NativeCommand([string] $Name) {
+    $text = "/$Name"
+    $state.NativeCommandDismissed = $text
+    $NativeCommandPopup.IsOpen = $false
+    $NativeDraft.Text = $text
+    $NativeDraft.CaretIndex = $text.Length
+    [void] $NativeDraft.Focus()
+}
+
+function Handle-NativeCommandKey($Key, $Modifiers) {
+    if ($Modifiers -ne [Windows.Input.ModifierKeys]::None) { return $false }
+    switch ($Key) {
+        'Escape' {
+            $state.NativeCommandDismissed = $NativeDraft.Text
+            $NativeCommandPopup.IsOpen = $false
+        }
+        { $_ -in 'Up','Down' } {
+            $count = $NativeCommandList.Items.Count
+            $step = if ($Key -eq 'Up') { -1 } else { 1 }
+            $NativeCommandList.SelectedIndex = ($NativeCommandList.SelectedIndex + $step + $count) % $count
+            $NativeCommandList.ScrollIntoView($NativeCommandList.SelectedItem)
+        }
+        { $_ -in 'Return','Tab' } {
+            $name = $NativeCommandList.SelectedItem.Command
+            if (!$name -or ($Key -eq 'Return' -and $NativeDraft.Text.Trim() -eq "/$name")) { return $false }
+            Select-NativeCommand $name
+        }
+        default { return $false }
+    }
+    return $true
+}
+
+function Invoke-NativeSlashCommand([string] $Message, $Session) {
+    if ($Message -match '^/(?:help)?$') {
+        $state.NativeCommandDismissed = $null
+        $NativeDraft.Text = '/'
+        $NativeDraft.CaretIndex = 1
+        [void] $NativeDraft.Focus()
+        Update-NativeCommandMenu -Open
+        return
+    }
+    if ($Message -notmatch '^/([a-z][a-z0-9:_-]*)(?:[ \t]+([^\r\n]+))?$') {
+        $NativeHistoryStatus.Text = Get-BridgeText 'Comando inválido. Digite / para ver os comandos da sessão.'
+        return
+    }
+    $name = $Matches[1].ToLowerInvariant()
+    $argument = ([string] $Matches[2]).Trim()
+    $entry = $nativeSlashCommands[$name]
+    if (!$entry -or $name -eq 'terminal') {
+        $NativeCommandPopup.IsOpen = $false
+        if ($name -eq 'terminal') { $NativeDraft.Clear() }
+        Show-NativeTerminal $Session $(if ($name -ne 'terminal') { $Message })
+        return
+    }
+    if ($entry.Desktop -and $Session.NativeAgent -eq 'codex') {
+        $NativeCommandPopup.IsOpen = $false
+        if ($name -eq 'desktop') { $NativeDraft.Clear() }
+        Open-NativeCodexDesktop $Session $(if ($name -ne 'desktop') { $Message } else { $argument })
+        return
+    }
+    if (($entry.Agent -and $Session.NativeAgent -ne $entry.Agent) -or
+        ($argument -and $name -ne 'rename' -and
+         !($name -eq 'copy' -and $argument -match '^[1-9][0-9]{0,3}$') -and
+         !($name -eq 'compact' -and $Session.NativeAgent -eq 'claude' -and $argument.Length -le 2000))) {
+        $NativeHistoryStatus.Text = Get-BridgeText 'Comando indisponível ou com argumentos inválidos. Digite / para ver os comandos da sessão.'
+        return
+    }
+    if ($name -eq 'compact') {
+        return @{ action = 'native-compact'; instructions = $argument }
+    }
+    if ($name -eq 'rename') {
+        if (!$argument) {
+            $values = Read-ConcordFields (Get-BridgeText 'Renomear sessão original') @(@{ Key = 'name'; Label = (Get-BridgeText 'Nome da sessão') })
+            $argument = [string] $values.name
+        }
+        $argument = ($argument -replace '\s+', ' ').Trim()
+        if (!$argument) { return }
+        return @{ action = 'native-rename'; name = $argument.Substring(0, [Math]::Min(130, $argument.Length)) }
+    }
+
+    $NativeDraft.Clear()
+    switch ($name) {
+        'copy' {
+            $index = if ($argument) { [int] $argument } else { 1 }
+            $replies = @($NativeHistoryMessages.ItemsSource | Where-Object { $_.role -eq 'agent' -and $_.content })
+            if ($index -le $replies.Count) {
+                try {
+                    [Windows.Clipboard]::SetText([string] $replies[$replies.Count - $index].content)
+                    $NativeHistoryStatus.Text = Get-BridgeText 'Resposta copiada.'
+                } catch { $NativeHistoryStatus.Text = Get-BridgeText 'Não foi possível copiar a resposta.' }
+            } else { $NativeHistoryStatus.Text = Get-BridgeText 'Não há resposta para copiar nessa posição.' }
+        }
+        'diff' {
+            if ($Session.Folder -and (Test-Path -LiteralPath $Session.Folder -PathType Container)) {
+                Show-ConcordChanges $Session.Folder
+            } else { $NativeHistoryStatus.Text = Get-BridgeText 'A pasta original da sessão não está disponível.' }
+        }
+        'resume' {
+            $SessionSidebar.Visibility = 'Visible'
+            $nativeFolderNodes[$Session.NativeAgent].IsExpanded = $true
+            [void] $SessionSearch.Focus()
+        }
+        'refresh' { Start-NativeHistoryRead $Session.NativeAgent $Session }
+        'status' {
+            Show-ConcordText (Get-BridgeText 'Detalhes da sessão original') (
+                @($nativeLabels[$Session.NativeAgent], $Session.Title, $Session.Folder, $Session.Id) -join [Environment]::NewLine)
+        }
+    }
+}
+
 function Show-NativeFolder([string] $Agent) {
     $folder = $nativeFolderNodes[$Agent]
     if (!$folder) { return }
@@ -109,6 +260,8 @@ function Open-NativeSession($Tag) {
     Close-NativeSession
     Stop-RoomSpeech
     $state.NativeHistory = $Tag
+    $state.NativeCommandNotice = $null
+    $state.NativeCommandDismissed = $null
     $state.NativeHistoryPayload = $null
     $NativeHistoryTitle.Text = $Tag.Title
     $NativeHistoryLocation.Text = if ($Tag.Folder) {
@@ -126,6 +279,7 @@ function Open-NativeSession($Tag) {
 function Close-NativeSession {
     if (!$state.NativeHistory -or $state.NativeTurn) { return }
     $nativeDrafts[$state.NativeHistory.Id] = $NativeDraft.Text
+    $NativeCommandPopup.IsOpen = $false
     $state.NativeHistory = $null
     $state.NativeHistoryPayload = $null
     $NativeHistoryMessages.ItemsSource = $null
@@ -164,8 +318,9 @@ function Receive-NativeHistory {
             if ($entry.role -eq 'user') { $entry.label = Get-BridgeText 'Você' }
         }
         $NativeHistoryMessages.ItemsSource = [object[]] $entries
-        $NativeHistoryStatus.Text = (Get-BridgeText 'Sessão original · Atualização automática · Ctrl+Enter para enviar')
+        $NativeHistoryStatus.Text = (Get-BridgeText 'Sessão original · Atualização automática · Enter para enviar')
         if (!$entries.Count) { $NativeHistoryStatus.Text = (Get-BridgeText 'Aguardando mensagens de texto · Atualização automática') }
+        if ($state.NativeCommandNotice) { $NativeHistoryStatus.Text = $state.NativeCommandNotice }
         if ($entries.Count) { $NativeHistoryMessages.ScrollIntoView($entries[-1]) }
     }
 }
@@ -173,23 +328,34 @@ function Receive-NativeHistory {
 function Update-NativeComposer {
     $NativeSend.IsEnabled = [bool] ($state.NativeHistory -and !$state.NativeTurn -and $NativeDraft.Text.Trim())
     $NativeDraft.IsReadOnly = [bool] $state.NativeTurn
-    $RefreshNativeHistory.IsEnabled = $BackToRoom.IsEnabled = !$state.NativeTurn
+    $RefreshNativeHistory.IsEnabled = $BackToRoom.IsEnabled = $NativeTerminal.IsEnabled = !$state.NativeTurn
 }
 
 function Start-NativeTurn {
     if (!$NativeSend.IsEnabled) { return }
     $session = $state.NativeHistory
     $message = $NativeDraft.Text.Trim()
+    $state.NativeCommandNotice = $null
+    $request = if ($message -match '^/(?:$|[a-z][a-z0-9:_-]*(?:\s|$))') { Invoke-NativeSlashCommand $message $session }
+        else { @{ action = 'native-send'; message = $message } }
+    if (!$request) { return }
+    $NativeCommandPopup.IsOpen = $false
+    $request.agent = $session.NativeAgent
+    $request.id = $session.Id
+    $request.directory = $directory
     $lock = $null
     try {
         $lockPath = Join-Path $directory "native-$($session.Id).lock"
         $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-        $state.NativeTurn = Start-RoomCall @{
-            action = 'native-send'; agent = $session.NativeAgent; id = $session.Id
-            directory = $directory; message = $message
-        }
+        $state.NativeTurn = Start-RoomCall $request
         $state.NativeTurn.Lock = $lock
-        $NativeHistoryStatus.Text = (Get-BridgeText '{0} está trabalhando…' @(($nativeLabels[$session.NativeAgent])))
+        $state.NativeTurn.Action = $request.action
+        $state.NativeTurn.Started = [DateTime]::UtcNow
+        $NativeHistoryStatus.Text = switch ($request.action) {
+            'native-compact' { (Get-BridgeText 'Compactando contexto da sessão original') + '…' }
+            'native-rename' { Get-BridgeText 'Renomeando sessão original…' }
+            default { Get-BridgeText '{0} está trabalhando…' @($nativeLabels[$session.NativeAgent]) }
+        }
     } catch {
         if ($lock) { $lock.Dispose() }
         $NativeHistoryStatus.Text = (Get-BridgeText 'Não foi possível iniciar o envio. {0}' @(($_.Exception.Message)))
@@ -200,16 +366,42 @@ function Start-NativeTurn {
 
 function Receive-NativeTurn {
     $job = $state.NativeTurn
-    if (!$job) { return }
+    if (!$job -or $job.Terminal) { return }
     $session = $state.NativeHistory
     $finished = $false
     try {
+        if ($job.Action -in 'native-compact','native-rename') {
+            if (!$job.Process.HasExited -or !$job.Output.IsCompleted) {
+                if ($job.Action -eq 'native-compact') {
+                    $dots = 1 + ([int] [Math]::Floor(([DateTime]::UtcNow - $job.Started).TotalMilliseconds / 300) % 3)
+                    $NativeHistoryStatus.Text = (Get-BridgeText 'Compactando contexto da sessão original') + ('.' * $dots)
+                }
+                return
+            }
+            $finished = $true
+            $result = ConvertFrom-Json -InputObject $job.Output.Result
+            if ($result.error) { throw $result.error }
+            if ($result.session -ne $session.Id -or !($result.compacted -or $result.name)) {
+                throw (Get-BridgeText 'O harness não confirmou o comando na sessão original.')
+            }
+            if ($job.Action -eq 'native-rename') {
+                $session.Title = $result.name
+                $NativeHistoryTitle.Text = $result.name
+                Start-NativeHistoryRead $session.NativeAgent
+            }
+            $NativeDraft.Clear()
+            $state.NativeCommandNotice = if ($result.compacted) { Get-BridgeText 'Contexto da sessão original compactado.' }
+                else { Get-BridgeText 'Sessão original renomeada.' }
+            $NativeHistoryStatus.Text = $state.NativeCommandNotice
+            Start-NativeHistoryRead $session.NativeAgent $session -Quiet
+            return
+        }
         Read-NativeRoomCall $job $nativeLabels[$session.NativeAgent]
         if ($job.Output -or !$job.Process.HasExited) { return }
         $finished = $true
         if ($job.Result.error) { throw $job.Result.error }
         if (!$job.Result.reply -or $job.Result.session -ne $session.Id) { throw (Get-BridgeText 'O harness não confirmou a resposta na sessão original.') }
-        $reply = [pscustomobject] @{ label = $nativeLabels[$session.NativeAgent]; content = $job.Result.reply }
+        $reply = [pscustomobject] @{ role = 'agent'; label = $nativeLabels[$session.NativeAgent]; content = $job.Result.reply }
         $question = [pscustomobject] @{ label = (Get-BridgeText 'Você'); content = $NativeDraft.Text.Trim() }
         $NativeHistoryMessages.ItemsSource = [object[]] @(@($NativeHistoryMessages.ItemsSource | Where-Object { $_ }) + $question + $reply)
         $NativeHistoryMessages.ScrollIntoView($reply)
@@ -218,7 +410,8 @@ function Receive-NativeTurn {
         Start-NativeHistoryRead $session.NativeAgent $session
     } catch {
         $finished = $true
-        $NativeHistoryStatus.Text = (Get-BridgeText '{0} Atualize o histórico antes de tentar novamente.' @(($_.Exception.Message)))
+        $state.NativeCommandNotice = Get-BridgeText '{0} Atualize o histórico antes de tentar novamente.' @(($_.Exception.Message))
+        $NativeHistoryStatus.Text = $state.NativeCommandNotice
         if (!$job.Process.HasExited) { $job.Process.Kill() }
     } finally {
         if ($finished) {
@@ -231,10 +424,25 @@ function Receive-NativeTurn {
     }
 }
 
+$NativeTerminal.Add_Click({ if ($state.NativeHistory -and !$state.NativeTurn) { Show-NativeTerminal $state.NativeHistory '' } })
 $NativeSend.Add_Click({ Start-NativeTurn })
-$NativeDraft.Add_TextChanged({ Update-NativeComposer })
+$NativeDraft.Add_TextChanged({ Update-NativeComposer; Update-NativeCommandMenu })
+$NativeDraft.Add_GotKeyboardFocus({ Update-NativeCommandMenu })
+$NativeDraft.Add_LostKeyboardFocus({ $NativeCommandPopup.IsOpen = $false })
+$NativeCommandList.Add_PreviewMouseLeftButtonDown({
+    $item = [Windows.Controls.ItemsControl]::ContainerFromElement($NativeCommandList, $_.OriginalSource)
+    if ($item) {
+        $_.Handled = $true
+        Select-NativeCommand $item.Content.Command
+    }
+})
 $NativeDraft.Add_PreviewKeyDown({
-    if ($_.Key -eq 'Enter' -and ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control)) {
+    if ($_.Key -eq 'Return' -and $_.IsRepeat) { $_.Handled = $true; return }
+    if ($NativeCommandPopup.IsOpen -and (Handle-NativeCommandKey $_.Key ([Windows.Input.Keyboard]::Modifiers))) {
+        $_.Handled = $true
+        return
+    }
+    if (Test-ChatSendKey $_.Key ([Windows.Input.Keyboard]::Modifiers)) {
         $_.Handled = $true
         Start-NativeTurn
     }

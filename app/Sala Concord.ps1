@@ -131,6 +131,37 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
       <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,6"/>
       <Setter Property="BorderBrush" Value="#424752"/><Setter Property="BorderThickness" Value="1"/>
     </Style>
+    <Style x:Key="SkillSwitch" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#E1E2EA"/>
+      <Setter Property="Padding" Value="0,5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="SwitchTrack" Width="32" Height="18" CornerRadius="9" Padding="2" Margin="0,0,10,0"
+                      Background="#383E4D" VerticalAlignment="Center">
+                <Ellipse x:Name="SwitchThumb" Width="14" Height="14" HorizontalAlignment="Left" Fill="#C3C6D4"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="SwitchTrack" Property="Background" Value="#5862A2"/>
+                <Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="SwitchThumb" Property="Fill" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#AEC6FF"/>
+                <Setter TargetName="SwitchTrack" Property="BorderThickness" Value="1"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.6"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
       <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
       <Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/>
@@ -277,6 +308,8 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
           </StackPanel>
           <Border DockPanel.Dock="Bottom" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="14,9">
             <DockPanel>
+              <Button x:Name="OpenSettings" DockPanel.Dock="Right" Content="⚙" Style="{StaticResource IconButton}"
+                      AutomationProperties.Name="Configurações" ToolTip="Configurações"/>
               <Button x:Name="ReloadApp" DockPanel.Dock="Right" Content="↻" Style="{StaticResource IconButton}"
                       AutomationProperties.Name="Recarregar app" ToolTip="Recarregar app mantendo o rascunho"/>
               <ComboBox x:Name="LanguagePicker" DockPanel.Dock="Right" Width="87" Margin="4,0,4,0"
@@ -290,6 +323,19 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
           </Border>
           <TreeView x:Name="SessionTree" Background="Transparent" BorderThickness="0" Padding="10,2,10,10"
                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Salas e sessões dos harnesses">
+            <TreeView.Template>
+              <ControlTemplate TargetType="TreeView">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}">
+                  <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                                HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </ControlTemplate>
+            </TreeView.Template>
             <TreeViewItem x:Name="AgentFolder" IsExpanded="False" AutomationProperties.Name="Agentes">
               <TreeViewItem.Header>
                 <StackPanel Orientation="Horizontal">
@@ -582,8 +628,30 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
             <TextBox x:Name="Draft" MinHeight="42" MaxHeight="150" Background="Transparent" Foreground="#E1E2EA" CaretBrush="#E1E2EA"
                      BorderThickness="0" Padding="4,12" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="12000"
                      VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Mensagem para a sala"
-                     ToolTip="Ctrl+Enter para enviar"/>
-              <TextBlock x:Name="DraftHint" Text="Escreva sua mensagem… (Ctrl+Enter para enviar)" Foreground="#C3C6D4" Margin="4,12,0,0"
+                     ToolTip="Digite / para ver os comandos. Enter envia. Shift+Enter quebra a linha."/>
+              <Popup x:Name="RoomCommandPopup" PlacementTarget="{Binding ElementName=Draft}" Placement="Top"
+                     VerticalOffset="-7" AllowsTransparency="True" Focusable="False">
+                <Border Background="#232730" BorderBrush="#424752" BorderThickness="1" CornerRadius="10" Padding="5">
+                  <ListBox x:Name="RoomCommandList" DisplayMemberPath="Caption" Focusable="False" MaxHeight="270"
+                           MaxWidth="{Binding ActualWidth, ElementName=Draft}" MinWidth="180" BorderThickness="0"
+                           Background="Transparent" Foreground="#E1E2EA" AutomationProperties.Name="Comandos da sala"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                      <Style TargetType="ListBoxItem">
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="Padding" Value="10,6"/>
+                        <Style.Triggers>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="#424D68"/>
+                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                          </Trigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ListBox.ItemContainerStyle>
+                  </ListBox>
+                </Border>
+              </Popup>
+              <TextBlock x:Name="DraftHint" Text="Escreva sua mensagem… (Enter para enviar)" Foreground="#C3C6D4" Margin="4,12,0,0"
                          TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
                 <TextBlock.Style><Style TargetType="TextBlock">
                   <Setter Property="Visibility" Value="Collapsed"/>
@@ -601,14 +669,24 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
         <DockPanel Margin="3,7,3,0">
           <Button x:Name="RoomToWorkflow" DockPanel.Dock="Right" Content="Executar como fluxo" Style="{StaticResource SecondaryButton}"
                   Margin="8,0,0,0" Padding="6,3"/>
+          <StackPanel x:Name="CompactProgress" DockPanel.Dock="Left" Orientation="Horizontal" Visibility="Collapsed"
+                      Margin="0,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False">
+            <Ellipse Width="4" Height="4" Fill="#ACC6FF" Margin="0,0,3,0"/>
+            <Ellipse Width="4" Height="4" Fill="#ACC6FF" Margin="0,0,3,0"/>
+            <Ellipse Width="4" Height="4" Fill="#ACC6FF"/>
+          </StackPanel>
           <TextBlock x:Name="StatusLine" Foreground="#9DA1B0" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
         </DockPanel>
+        <TextBlock x:Name="RoomTokenUsage" Margin="3,2,3,0" Foreground="#9DA1B0" FontSize="11"
+                   TextWrapping="Wrap" Visibility="Collapsed"/>
       </StackPanel>
     </Border>
           </Grid>
           <DockPanel x:Name="NativeHistoryPanel" Visibility="Collapsed" Margin="24,18,24,16">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel Margin="0,0,0,10">
+                <Button x:Name="NativeTerminal" DockPanel.Dock="Right" Content="Terminal nativo"
+                        Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
                 <Button x:Name="RefreshNativeHistory" DockPanel.Dock="Right" Content="↻ Atualizar histórico"
                         Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
                 <Button x:Name="BackToRoom" DockPanel.Dock="Left" Content="‹ Voltar à sala" Style="{StaticResource SecondaryButton}"
@@ -629,10 +707,21 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                   <Path Data="M12,19 L12,5 M5,12 L12,5 L19,12" StrokeThickness="2.2" StrokeStartLineCap="Round"
                         StrokeEndLineCap="Round" StrokeLineJoin="Round" Stroke="{Binding Foreground, ElementName=NativeSend}"/>
                 </Button>
+                <Grid>
                 <TextBox x:Name="NativeDraft" Background="Transparent" BorderThickness="0" Foreground="#E1E2EA"
                          CaretBrush="#E1E2EA" Padding="4,7" MinHeight="42" MaxHeight="150" AcceptsReturn="True" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto" MaxLength="12000" AutomationProperties.Name="Mensagem para a sessão original"
-                         ToolTip="Ctrl+Enter para enviar para a sessão original"/>
+                         ToolTip="Digite / para ver os comandos. Enter envia. Shift+Enter quebra a linha."/>
+                <Popup x:Name="NativeCommandPopup" PlacementTarget="{Binding ElementName=NativeDraft}" Placement="Top"
+                       VerticalOffset="-7" AllowsTransparency="True" Focusable="False">
+                  <Border Background="#232730" BorderBrush="#424752" BorderThickness="1" CornerRadius="10" Padding="5">
+                    <ListBox x:Name="NativeCommandList" DisplayMemberPath="Caption" Focusable="False" MaxHeight="270"
+                             MaxWidth="{Binding ActualWidth, ElementName=NativeDraft}" MinWidth="180" BorderThickness="0"
+                             Background="Transparent" Foreground="#E1E2EA" AutomationProperties.Name="Comandos da sessão original"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                  </Border>
+                </Popup>
+                </Grid>
               </DockPanel>
             </Border>
             <ListBox x:Name="NativeHistoryMessages" Background="Transparent" BorderThickness="0" Padding="0"
@@ -680,7 +769,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                         AutomationProperties.Name="Enviar ao agente" ToolTip="Enviar ao agente"/>
                 <TextBox x:Name="AgentConversationDraft" Background="Transparent" BorderThickness="0" Foreground="#E1E2EA" CaretBrush="#E1E2EA"
                          Padding="4,7" MinHeight="42" MaxHeight="150" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                         MaxLength="2000" AutomationProperties.Name="Mensagem para o agente" ToolTip="Ctrl+Enter para enviar"/>
+                         MaxLength="2000" AutomationProperties.Name="Mensagem para o agente" ToolTip="Enter envia. Shift+Enter quebra a linha."/>
               </DockPanel>
             </Border>
             <ListBox x:Name="AgentConversationMessages" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
@@ -746,6 +835,45 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
           </ScrollViewer>
         </TabItem>
         <TabItem Header="Recursos do projeto" x:Name="WorkspaceTab"/>
+        <TabItem Header="Configurações" x:Name="SettingsTab" Visibility="Collapsed">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="ExtensionSettings" Margin="24,18,24,16" MaxWidth="900">
+              <DockPanel Margin="0,0,0,14">
+                <Button x:Name="BackFromSettings" DockPanel.Dock="Right" Content="Voltar" Style="{StaticResource SecondaryButton}"/>
+                <TextBlock Text="Configurações" FontSize="20" FontWeight="SemiBold"/>
+              </DockPanel>
+              <WrapPanel Margin="0,0,0,12">
+                <RadioButton x:Name="ShowSkillSettings" GroupName="BridgeSettingsPage" Content="Skills" IsChecked="True" Margin="0,0,16,0"/>
+                <RadioButton x:Name="ShowMcpSettings" GroupName="BridgeSettingsPage" Content="MCPs"/>
+              </WrapPanel>
+              <Border x:Name="McpSettingsSection" Visibility="Collapsed" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button x:Name="ImportMcp" DockPanel.Dock="Right" Content="Importar MCP" Style="{StaticResource SecondaryButton}"/>
+                    <TextBlock Text="MCPs" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock x:Name="EmptyMcpSettings" Text="Nenhum MCP importado." Foreground="#A5A9B6"/>
+                  <StackPanel x:Name="McpSettingsRows"/>
+                </StackPanel>
+              </Border>
+              <StackPanel x:Name="SkillSettingsSection">
+                <DockPanel Margin="0,0,0,10">
+                  <Button x:Name="RefreshSkills" DockPanel.Dock="Right" Content="Atualizar lista" Style="{StaticResource SecondaryButton}"/>
+                  <TextBlock Text="Skills instaladas" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="NativeSkillStatus" Foreground="#A5A9B6" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <StackPanel x:Name="NativeSkillRows"/>
+                <TextBlock x:Name="BridgeSkillsHeading" Text="Skills do Bridge" FontWeight="SemiBold" Margin="0,12,0,8" Visibility="Collapsed"/>
+                <StackPanel x:Name="SkillSettingsRows"/>
+              </StackPanel>
+              <WrapPanel x:Name="ExtensionActions" Visibility="Collapsed" Margin="0,12,0,0">
+                <Button x:Name="SaveExtensions" Content="Aplicar" Style="{StaticResource SecondaryButton}" Margin="0,0,8,4"/>
+                <Button x:Name="ResetExtensions" Content="Descartar alterações" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4"/>
+              </WrapPanel>
+              <TextBlock x:Name="ExtensionStatus" Foreground="#D4BCD9" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
       </TabControl>
     </Grid>
       <Border x:Name="ContextSidebar" Grid.Column="2" Width="300" Visibility="Collapsed"
@@ -807,10 +935,9 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
                 <StackPanel>
                   <Button x:Name="ViewChanges" Content="Ver alterações" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"/>
-                  <Button x:Name="RoomExtensions" Content="MCPs e skills da sala" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                   <Button x:Name="ConnectionDiagnostics" Content="Diagnóstico de conexão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                   <Button x:Name="CompactSession" Content="Compactar sessão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"
-                          ToolTip="Compacta o contexto mais recente dos participantes marcados. Use /compact na sala. Limite automático: até 400 mil tokens."/>
+                          ToolTip="Compacta o contexto dos participantes selecionados. Disponível para Claude Code, Codex e Gemini."/>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -826,12 +953,13 @@ $fontBase = [uri] ((Join-Path $PSScriptRoot 'Fonts') + '\')
 $window.FontFamily = [Windows.Media.FontFamily]::new($fontBase, './#Radio Canada Big')
 $window.Resources['HeadingFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Red Hat Text')
 $window.Resources['MonoFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Spline Sans Mono')
-foreach ($name in 'Claude','Codex','Gemini','GeminiFamily','GeminiEffort','GeminiActive','Qwen','QwenActive','DeepSeek','DeepSeekActive','DeepSeekEffort','Empty','Timeline','Messages','Draft','DraftHint','Send','StatusLine','Sections','RoomTab','WorkspaceTab',
-    'ChooseRoomFolder','ReloadApp','LanguagePicker','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
+foreach ($name in 'Claude','Codex','Gemini','GeminiFamily','GeminiEffort','GeminiActive','Qwen','QwenActive','DeepSeek','DeepSeekActive','DeepSeekEffort','Empty','Timeline','Messages','Draft','DraftHint','Send','StatusLine','CompactProgress','RoomTokenUsage','Sections','RoomTab','WorkspaceTab',
+    'ChooseRoomFolder','OpenSettings','ReloadApp','LanguagePicker','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
     'SessionSidebar','SessionTree','SessionSearch','NewSession','NewSubSession','RoomShell','ChatColumn','ParticipantsPopup','ParticipantsMenu','SendOptionsNotice','RoomSettings','NewProject','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
-    'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession','RoomExtensions','AgentFolder',
-    'RoomBody','NativeHistoryPanel','NativeHistoryTitle','NativeHistoryLocation','NativeHistoryStatus','NativeHistoryMessages','BackToRoom','RefreshNativeHistory','NativeSend','NativeDraft',
+    'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession','RoomCommandPopup','RoomCommandList','AgentFolder',
+    'RoomBody','NativeHistoryPanel','NativeHistoryTitle','NativeHistoryLocation','NativeHistoryStatus','NativeHistoryMessages','BackToRoom','RefreshNativeHistory','NativeSend','NativeDraft','NativeTerminal','NativeCommandPopup','NativeCommandList',
     'AgentModelControls','AgentHarness','AgentModel','AgentEffort','AgentModelHint',
+    'SettingsTab','ExtensionSettings','BackFromSettings','ShowSkillSettings','ShowMcpSettings','McpSettingsSection','SkillSettingsSection','McpSettingsRows','SkillSettingsRows','EmptyMcpSettings','ImportMcp','ExtensionActions','SaveExtensions','ResetExtensions','ExtensionStatus','NativeSkillRows','NativeSkillStatus','RefreshSkills','BridgeSkillsHeading',
     'WorkflowsTab','WorkflowFolder','WorkflowToggle','WorkflowDisabledHint','WorkflowConfiguration','WorkflowPickers','WorkflowDraft','WorkflowContextPanel','WorkflowContext','RunWorkflow','WorkflowRuns','WorkflowPlan','WorkflowPlanRows','AddWorkflowTask','SaveWorkflowPlan','ApproveWorkflowPlan','WorkflowHistory','WorkflowStatus','RoomToWorkflow',
     'AgentConversation','AgentConversationTitle','AgentConversationStatus','AgentConversationSend','AgentConversationDraft','AgentConversationMessages','BackFromAgent',
     'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed',
@@ -860,6 +988,7 @@ $state = @{ History = @(); Round = $null; Notice = ''; Revision = $null; Workspa
     CatalogLoaded = $false; ConversationId = $null; ConversationBase = $null; LegacyModels = $null
     Attachments = @(); AttachmentJob = $null; DiagnosticJob = $null; CompactJob = $null; LastDispatch = $null; ApprovalOpen = $false
     Recording = $null; Speech = $null; SpeechVoices = @{} }
+. (Join-Path $PSScriptRoot 'Room Commands.ps1')
 $agentDrafts = @{}
 $bridgeAgents = [ordered] @{}
 $effortLabels = @{ off = (Get-BridgeText 'Sem esforço'); none = (Get-BridgeText 'Sem esforço'); minimal = (Get-BridgeText 'Mínimo'); low = (Get-BridgeText 'Baixo'); medium = (Get-BridgeText 'Médio'); high = (Get-BridgeText 'Alto')
@@ -963,12 +1092,17 @@ function Update-AgentActivity {
     }
 }
 
+function Test-RoomSlashCommand([string] $Text) {
+    return ($Text.Trim() -match '^/(?:$|[a-z][a-z0-9-]*(?:\s|$))')
+}
+
 function Show-Status {
     $idle = !$state.Workflow -and !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn -and !$state.MailJob -and !$state.WebJob
     $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
     $Messages.Tag = $modelsReady
     if ($workflowSteps) { Update-WorkflowControls $idle }
-    $RoomExtensions.IsEnabled = $idle
+    $ExtensionSettings.IsEnabled = $idle
+    if ($extensionEditor.Job) { $NativeSkillRows.IsEnabled = $RefreshSkills.IsEnabled = $false }
     $claudeOn = [bool] $ClaudeActive.IsChecked
     $codexOn = [bool] $CodexActive.IsChecked
     $geminiOn = [bool] $GeminiActive.IsChecked
@@ -1002,11 +1136,12 @@ function Show-Status {
     $ClaudeEffort.IsEnabled = $Claude.IsEnabled -and $ClaudeEffort.Items.Count -gt 1
     $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
     $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
-    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob
+    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob -and !$extensionEditor.Job
     $LanguagePicker.IsEnabled = $ReloadApp.IsEnabled -and !$dashboardState.Job
     $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
     $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { (Get-BridgeText 'Verificando conexão…') } else { (Get-BridgeText 'Diagnóstico de conexão') }
-    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and ($claudeOn -or $codexOn)
+    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and
+        (Test-RoomCommandAvailable $roomSlashCommands['compact'] @(Get-RoomParticipants))
     $ConversationPicker.IsEnabled = $NewConversation.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $WorkspaceTab.IsEnabled = !$state.Reload
     $Draft.IsReadOnly = [bool] $state.Reload
@@ -1016,14 +1151,15 @@ function Show-Status {
     $roomControls = !$state.AgentView -and !$state.NativeHistory -and $Sections.SelectedItem -eq $RoomTab
     $ParticipantsButton.Visibility = $RoomSettings.Visibility = if ($roomControls) { 'Visible' } else { 'Collapsed' }
     if (!$roomControls) { $ParticipantsPopup.IsOpen = $false }
+    $ToggleContext.Visibility = if ($Sections.SelectedItem -eq $SettingsTab) { 'Collapsed' } else { 'Visible' }
     $names = $recipients -join ' + '
     $label = if ($count -eq 1) { $recipient }
         elseif ($ChatColumn.ActualWidth -ge 780 -and $count -eq 2) { $names }
         elseif ($count -gt 1) { Get-BridgeText '{0} participantes' @($count) }
         else { Get-BridgeText 'Participantes' }
     $ParticipantsButton.Content = "$label  ▾"
-    $DraftHint.Text = if ($count -in 1,2) { Get-BridgeText 'Mensagem para {0}… (Ctrl+Enter para enviar)' @($names) }
-        else { Get-BridgeText 'Escreva sua mensagem… (Ctrl+Enter para enviar)' }
+    $DraftHint.Text = if ($count -in 1,2) { Get-BridgeText 'Mensagem para {0}… (Enter para enviar)' @($names) }
+        else { Get-BridgeText 'Escreva sua mensagem… (Enter para enviar)' }
     $ParticipantsButton.ToolTip = if ($names) { $names } else { Get-BridgeText 'Quem responde' }
     $notice = @(
         if ($ProjectMode.IsChecked) { Get-BridgeText 'Trabalhar na pasta' }
@@ -1034,10 +1170,12 @@ function Show-Status {
     foreach ($picker in $ClaudeEffort,$CodexEffort,$DeepSeekEffort) {
         $picker.Visibility = if ($picker.Items.Count -gt 1) { 'Visible' } else { 'Hidden' }
     }
-    $RoomTitle.Text = if ($state.AgentView) { $AgentConversationTitle.Text }
+    $RoomTitle.Text = if ($Sections.SelectedItem -eq $SettingsTab) { 'Harness Bridge' }
+        elseif ($state.AgentView) { $AgentConversationTitle.Text }
         elseif ($ConversationPicker.SelectedItem) { $ConversationPicker.SelectedItem.Content }
         else { Get-BridgeText 'Sala de conversa' }
     $ContextParticipants.Text = if ($count -gt 1) { (Get-BridgeText '●  {0} participantes selecionados' @($count)) } elseif ($recipient) { (Get-BridgeText '●  {0} selecionado' @($recipient)) } else { (Get-BridgeText 'Nenhum participante selecionado') }
+    $slashCommand = Test-RoomSlashCommand $Draft.Text
     $mailCommand = $Draft.Text.Trim() -match '^/email(?:\s|$)'
     $webCommand = $Draft.Text.Trim() -match '^/web(?:\s|$)'
     $mailSignIn = $state.MailJob.Mode -eq 'connect'
@@ -1053,6 +1191,7 @@ function Show-Status {
         else { Get-BridgeText 'Conecte uma conta por provedor. Para buscar na sala, envie /email assunto.' }
     $Send.ToolTip = if ($mailCommand) { Get-BridgeText 'Pesquisar e-mails' }
         elseif ($webCommand) { Get-BridgeText 'Pesquisa Web' }
+        elseif ($slashCommand) { Get-BridgeText 'Executar comando' }
         elseif ($count -gt 1) { (Get-BridgeText 'Enviar a {0} participantes' @($count)) }
         elseif ($recipient) { (Get-BridgeText 'Enviar a {0}' @($recipient)) }
         else { (Get-BridgeText 'Enviar') }
@@ -1065,8 +1204,9 @@ function Show-Status {
     [Windows.Automation.AutomationProperties]::SetName($VoiceInput, $VoiceInput.ToolTip)
     $ReadReplies.IsEnabled = !$state.Recording
     $DraftFiles.IsEnabled = $modelsReady
-    $Send.IsEnabled = if ($mailCommand -or $webCommand) { $idle -and [bool] $state.ConversationId }
+    $Send.IsEnabled = if ($slashCommand) { $idle -and [bool] $state.ConversationId }
         else { $modelsReady -and $recipient -and ([bool] $Draft.Text.Trim() -or $state.Attachments.Count) }
+    $CompactProgress.Visibility = if ($state.CompactJob) { 'Visible' } else { 'Collapsed' }
     $StatusLine.Text = if ($state.Recording) { (Get-BridgeText 'Gravando… Clique no quadrado para transcrever ou pressione Esc para descartar.') }
         elseif ($state.AttachmentJob.VoicePath) { (Get-BridgeText 'Transcrevendo neste computador…') }
         elseif ($state.AttachmentJob) { (Get-BridgeText 'Preparando os anexos neste computador…') }
@@ -1091,6 +1231,8 @@ function Show-Status {
         elseif ($ProjectMode.IsChecked) { (Get-BridgeText 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.') }
         else { (Get-BridgeText 'Uma chamada por agente. As respostas chegam em paralelo.') }
     Update-AgentActivity
+    Update-RoomCommandMenu
+    if ($state.ConversationId) { Update-RoomTokenUsage }
 }
 
 function Select-RoomWorkspaceFolder([bool] $New) {
@@ -1135,7 +1277,8 @@ function Start-RoomCall($Request, [string] $Script = $runner) {
     $start.RedirectStandardInput = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
     $process = [Diagnostics.Process]::Start($start)
-    $streaming = $Request.action -eq 'native-send' -or ($Request.agent -in 'claude','codex' -and $Request.projectMode -and $Request.nativeTools)
+    $streaming = $Request.action -in 'native-send','native-terminal' -or
+        (!$Request.action -and $Request.agent -in 'claude','codex' -and $Request.projectMode -and $Request.nativeTools)
     $output = if ($streaming) { $process.StandardOutput.ReadLineAsync() } else { $process.StandardOutput.ReadToEndAsync() }
     $call = @{ Process = $process; Output = $output; Streaming = $streaming }
     $bytes = [Text.Encoding]::UTF8.GetBytes($payload + [Environment]::NewLine)
@@ -1374,10 +1517,7 @@ function Start-ConversationPhase {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             # A rodada solo do Codex no projeto usa a mesma sessão da passagem com edição.
             $sessionPhase = if ($round.Solo -and $round.ProjectMode -and $agent -eq 'codex') { 2 } else { $round.Phase }
-            $key = @($agent, $sessionPhase, $round.ProjectMode, $round[$agent].Model, $round[$agent].Effort) -join '|'
-            if ($round.NativeTools) { $key += '|native' }
-            if ($round.PermissionProfile -ne 'default') { $key += "|$($round.PermissionProfile)" }
-            if ($agent -in 'claude','codex','gemini' -and $round.ExtensionKey) { $key += "|$($round.ExtensionKey)" }
+            $key = Get-RoomSessionKey $agent $sessionPhase $round[$agent].Model $round[$agent].Effort $round
             $saved = $round.Sessions[$key]
             $recent = if ($saved.id -and $saved.through -le $state.History.Count) {
                 @(for ($index = $saved.through; $index -lt $state.History.Count; $index++) {
@@ -1451,7 +1591,8 @@ function Receive-Participants {
             $item.Trace.Outcome = (Get-BridgeText 'Resposta exibida')
             if ($round.SessionPath -and $result.session) {
                 $round.Sessions[$item.SessionKey] = @{ id = $result.session; through = $item.Through; replyIndex = $state.History.Count - 1 }
-                Write-ConversationFile $round.SessionPath (ConvertTo-Json $round.Sessions -Depth 4 -Compress)
+                if ($result.tokenUsage) { $round.Sessions[$item.SessionKey].tokenUsage = $result.tokenUsage }
+                Write-ConversationFile $round.SessionPath (ConvertTo-Json $round.Sessions -Depth 6 -Compress)
             }
         } catch {
             $round.Pending.Remove($agent)
@@ -1490,10 +1631,28 @@ $Sections.Add_SelectionChanged({
 })
 
 $Draft.Add_TextChanged({ Show-Status })
-$Draft.Add_GotKeyboardFocus({ $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#AEC6FF') })
-$Draft.Add_LostKeyboardFocus({ $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#424752') })
+$Draft.Add_GotKeyboardFocus({
+    $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#AEC6FF')
+    Update-RoomCommandMenu
+})
+$Draft.Add_LostKeyboardFocus({
+    $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#424752')
+    $RoomCommandPopup.IsOpen = $false
+})
+$RoomCommandList.Add_PreviewMouseLeftButtonDown({
+    $item = [Windows.Controls.ItemsControl]::ContainerFromElement($RoomCommandList, $_.OriginalSource)
+    if ($item) {
+        $_.Handled = $true
+        Select-RoomCommand $item.Content.Command
+    }
+})
 $Draft.Add_PreviewKeyDown({
-    if ($_.Key -eq 'Return' -and ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control)) {
+    if ($_.Key -eq 'Return' -and $_.IsRepeat) { $_.Handled = $true; return }
+    if ($RoomCommandPopup.IsOpen -and (Handle-RoomCommandKey $_.Key ([Windows.Input.Keyboard]::Modifiers))) {
+        $_.Handled = $true
+        return
+    }
+    if (Test-ChatSendKey $_.Key ([Windows.Input.Keyboard]::Modifiers)) {
         $_.Handled = $true
         if ($Send.IsEnabled) { $Send.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent)) }
     }
@@ -1538,7 +1697,6 @@ $ToggleContext.Add_Click({
 })
 $CloseContext.Add_Click({ $state.ContextPreference = $false; Set-ConcordContextVisible $false })
 $ViewChanges.Add_Click({ Show-ConcordChanges $state.Workspace })
-$RoomExtensions.Add_Click({ Show-RoomExtensions })
 $ConnectionDiagnostics.Add_Click({ Start-ConnectionDiagnostics })
 $CompactSession.Add_Click({ [void] (Start-SessionCompaction) })
 $ReviewCardButton.Add_Click({ Show-ConcordChanges $state.Workspace })
@@ -1844,18 +2002,11 @@ function Submit-RoomMessage {
         Start-BridgeMailSearch $Matches[1]
         return
     }
-    if ($Draft.Text.Trim() -match '^/compact(?:\s+session)?$') {
-        if (Start-SessionCompaction) { $Draft.Clear() }
+    if (Test-RoomSlashCommand $Draft.Text) {
+        Invoke-RoomSlashCommand $Draft.Text.Trim()
         return
     }
-    $agents = @(
-        if ($ClaudeActive.IsChecked) { 'claude' }
-        if ($CodexActive.IsChecked) { 'codex' }
-        if ($GeminiActive.IsChecked) { 'gemini' }
-        if ($QwenActive.IsChecked) { 'qwen' }
-        if ($DeepSeekActive.IsChecked) { 'deepseek' }
-    )
-    Start-RoomRound $agents
+    Start-RoomRound @(Get-RoomParticipants)
 }
 
 function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
@@ -1869,15 +2020,14 @@ function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
         return
     }
     $sessionPath = if ($state.ConversationId -and !$Review) { (Get-ConversationStem $state.ConversationId) + '.sessions.json' }
-    $permission = if ($ProjectMode.IsChecked) { [string] $PermissionProfile.SelectedValue } else { 'default' }
-    if ($Review.Restricted) { $permission = 'read-only' }
+    $roomMode = Get-RoomSessionMode -Restricted:([bool] $Review.Restricted)
+    $permission = $roomMode.PermissionProfile
     $state.Round = @{
         Lock = $lock
         Id = [Guid]::NewGuid().ToString('N').Substring(0,12)
         Workspace = $state.Workspace
-        ProjectMode = [bool] $ProjectMode.IsChecked
-        NativeTools = [bool] $ProjectMode.IsChecked -and ($permission -in 'harness','review','workspace' -or
-            ($permission -eq 'default' -and [bool] $NativeTools.IsChecked))
+        ProjectMode = $roomMode.ProjectMode
+        NativeTools = $roomMode.NativeTools
         PermissionProfile = $permission
         PermissionLabel = if ($Review.Restricted) { Get-BridgeText 'Revisão restrita' }
             elseif ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { Get-BridgeText 'Modo conversa' }
@@ -1906,12 +2056,9 @@ function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
     }
     try {
         Load-History
-        $extensionPath = $state.HistoryPath + '.extensions.json'
-        $savedExtensions = Read-ConversationPreferences $extensionPath
-        $state.Round.Extensions = @($savedExtensions | Where-Object { $_ })
-        if ($state.Round.Extensions.Count) {
-            $state.Round.ExtensionKey = (Get-FileHash -LiteralPath $extensionPath -Algorithm SHA256).Hash
-        }
+        $roomExtensions = Get-RoomSessionExtensions
+        $state.Round.Extensions = $roomExtensions.Extensions
+        $state.Round.ExtensionKey = $roomExtensions.ExtensionKey
         if ($state.Round.SessionPath) {
             $sessions = Read-ConversationPreferences $state.Round.SessionPath
             if ($sessions) {
@@ -2038,6 +2185,7 @@ Refresh-Room
 Show-Status
 . (Join-Path $PSScriptRoot 'Concord Workspace.ps1')
 . (Join-Path $PSScriptRoot 'Session Sidebar.ps1')
+. (Join-Path $PSScriptRoot 'Native Terminal.ps1')
 . (Join-Path $PSScriptRoot 'Native History.ps1')
 . (Join-Path $PSScriptRoot 'Concord Conversations.ps1')
 . (Join-Path $PSScriptRoot 'Concord Changes.ps1')
@@ -2085,7 +2233,7 @@ $AgentConversationSend.Add_Click({
 })
 $AgentConversationDraft.Add_PreviewKeyDown({
     param($sender, $eventArgs)
-    if ($eventArgs.Key -eq 'Return' -and [Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control) {
+    if (Test-ChatSendKey $eventArgs.Key ([Windows.Input.Keyboard]::Modifiers)) {
         $AgentConversationSend.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         $eventArgs.Handled = $true
     }
@@ -2191,6 +2339,7 @@ $ticker.Add_Tick({
     Receive-BridgeControl
     if ($state.ApprovalOpen) { return }
     Receive-NativeHistory
+    Receive-NativeSkills
     Receive-NativeTurn
     Sync-OpenNativeHistory
     if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
@@ -2207,7 +2356,7 @@ $autoRefresh.Add_Tick({
 })
 $window.Add_Closing({
     if ($state.Reload) { $_.Cancel = $true; return }
-    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob -or $state.WebJob) {
+    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob -or $state.WebJob -or $extensionEditor.Writing) {
         $_.Cancel = $true
         $state.Notice = (Get-BridgeText 'Aguarde a operação em andamento para fechar a sala.')
         Show-Status
@@ -2223,6 +2372,7 @@ $window.Add_Closing({
 $window.Add_Closed({
     $ticker.Stop()
     Close-BridgeControl
+    if ($extensionEditor.Job) { $extensionEditor.Job.Process.Dispose() }
     $autoRefresh.Stop()
     foreach ($job in $nativeHistoryJobs.Values) {
         if (!$job.Process.HasExited) { $job.Process.Kill() }

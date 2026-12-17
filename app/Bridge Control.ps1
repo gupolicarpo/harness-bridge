@@ -133,6 +133,10 @@ function Invoke-BridgeControl($Request) {
                 throw 'A sessão nativa ativa mudou. Consulte bridge_status antes de enviar.'
             }
             if ($NativeDraft.Text.Trim() -and $NativeDraft.Text -cne $argsObject.message) { throw 'A sessão tem um rascunho diferente na janela.' }
+            if ($argsObject.message.Trim() -match '^/(?:$|[a-z][a-z0-9:_-]*(?:\s|$))' -and
+                $argsObject.message.Trim() -notmatch '^/(?:compact(?:\s[^\r\n]+)?|rename[ \t]+[^\r\n]+)$') {
+                throw (Get-BridgeText 'Execute este comando pela caixa de mensagem do Bridge.')
+            }
             $NativeDraft.Text = $argsObject.message
             Start-NativeTurn
             if (!$state.NativeTurn) { throw $NativeHistoryStatus.Text }
@@ -179,6 +183,9 @@ function Invoke-BridgeControl($Request) {
             if ($Draft.Text.Trim() -and $Draft.Text -cne $argsObject.message) { throw 'A sala tem um rascunho diferente na janela.' }
             if ($state.Attachments.Count -and !$argsObject.includeAttachments) { throw 'Esta sala tem anexos. Confirme includeAttachments para enviá-los.' }
             if ($argsObject.message.Trim() -match '^/compact(?:\s+session)?$') { throw 'Use bridge_compact para compactar.' }
+            if ((Test-RoomSlashCommand $argsObject.message) -and $argsObject.message.Trim() -notmatch '^/(?:web|email)(?:\s|$)') {
+                throw (Get-BridgeText 'Execute este comando pela caixa de mensagem do Bridge.')
+            }
             $Draft.Text = $argsObject.message
             if (!$Send.IsEnabled) { throw $StatusLine.Text }
             Submit-RoomMessage

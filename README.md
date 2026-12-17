@@ -58,6 +58,44 @@ In the sidebar, **Codex** and **Claude Code** each show up to 100 recent native 
 
 Room history, preferences, and prepared attachments live under `%LOCALAPPDATA%\HarnessBridge`. If you want shared tasks and project status, open **Project resources** (**Recursos do projeto**), select a Git repository, and click **Set up folder** (**Preparar pasta**). This feature uses [Concord MCP](https://github.com/Get-Concord-AI/concord-mcp).
 
+## Slash commands in Bridge Rooms
+
+Type `/` at the start of the message box to open the menu. Keep typing to filter. Select a suggestion to fill the message box. Press Enter to send, Tab to complete a highlighted suggestion, or Esc to dismiss the list. Use Shift+Enter for a new line. The menu works with project workflows on or off.
+
+Room actions such as `/model`, `/effort`, `/new`, `/clear`, `/rename`, `/resume`, `/copy`, `/diff`, `/mcp`, `/skills`, and `/permissions` work with any selection. `/email` and `/web` open the Bridge's specialist features.
+
+| Command | Selection required | Action in the Bridge |
+| --- | --- | --- |
+| `/compact` | At least one of Claude Code, Codex, or Gemini | Compact each supported participant’s saved context for the next turn and keep the visible transcript. Qwen and DeepSeek are skipped. |
+| `/context` | Claude Code, Gemini, or both | Open Sources and context for the current room. |
+| `/status` | Claude Code, Codex, or both | Show the room's active participants, models, effort, and settings. |
+| `/doctor` | Claude Code only | Run Bridge connection diagnostics. |
+| `/mention` | Codex only | Open the file picker to attach context. |
+| `/projects` | Gemini only | Choose a project folder in the Bridge. |
+
+With multiple participants, the menu shows a harness-dependent command only when every selected participant supports it through the Bridge, except for /compact, which can run on the supported participants in a mixed room. The reference catalogs also include terminal interfaces, account settings, and commands supplied by plugins and skills. To make one of those actions available here, the Bridge needs an equivalent room action or an integration that can call the harness command directly. [Claude Code commands](https://code.claude.com/docs/en/commands) · [Codex developer commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Antigravity CLI commands](https://antigravity.google/docs/cli/reference/)
+
+The line below the composer shows the latest token reading for each active context. When the harness provides the window size, it shows used, maximum, and remaining tokens. Harnesses that only report turn usage are labeled accordingly. A compacted context gets a new reading after the next reply.
+
+## Slash commands in individual sessions
+
+Open a native conversation under **Codex** or **Claude Code** in the sidebar and type `/`. Select a suggestion to fill the box, then press Enter to run it. `/compact` compacts the original session using its harness. Claude Code also accepts `/compact <instructions>`. The menu includes `/rename [name]`, `/copy [N]`, `/diff`, `/resume`, and `/refresh`. Codex also offers `/status` for the conversation’s title, folder, and ID.
+
+Choose **Native terminal** (or send `/terminal`) to open the official CLI in a Bridge window. The CLI resumes the selected session in its original folder with the same signed-in account. Type `/` there for the commands available in your installed version, including interactive menus and installed extensions. If you enter an unrecognized slash command in the Bridge composer, the Bridge opens the terminal so you can run it there yourself. Close the terminal to return to the session and refresh its history.
+
+On Windows the terminal uses the WebView2 Runtime and a local WebView2 SDK (version compatible with .NET Framework). If the SDK is absent from your NuGet cache, install it once from the repository root:
+
+```powershell
+$package = Join-Path $PWD 'node_modules/.bridge-webview2.zip'
+Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3124.44/microsoft.web.webview2.1.0.3124.44.nupkg' -OutFile $package
+Expand-Archive -LiteralPath $package -DestinationPath 'node_modules/.bridge-webview2' -Force
+Remove-Item -LiteralPath $package
+```
+
+For Codex Desktop actions, `/desktop` opens the selected local conversation in the installed app using its official thread link. Desktop commands such as `/pet` and `/usage` can also open that conversation from the Bridge menu. Run the command in the Codex Desktop composer. Its documented thread link opens an existing conversation and does not execute commands in it.
+
+To check the Bridge's command menu and routing without contacting models or connected services, run `powershell -NoProfile -File scripts/Test-BridgeSlashCommands.ps1`. The script uses a temporary Windows interface and does not execute commands in the original clients.
+
 ## Project workflows
 
 Open **Workflows** (**Fluxos**) in a project and turn on **Enable workflows for this project**. New projects start with workflows off. The switch is saved for each project. Turning it off hides the room shortcut and blocks planning and approval while keeping pending plans and run history available.
@@ -120,9 +158,11 @@ Refresh tokens are protected by Windows for the current desktop user. **Disconne
 
 Use **Ask for a second opinion** below a room reply. Choose the reviewer and preview the text that will be sent. The review uses room permissions and resources by default. Choose **Restricted review** when you want a read-only review without shared MCPs.
 
-## Share MCP servers and skills in a room
+## Manage MCP servers and skills
 
-Open the room's **Sources and context** sidebar and choose **Room MCPs and skills**. Import a JSON file with an `mcpServers` object or select a `SKILL.md` file. Check the entries you want and click **Apply**. The room saves file references locally and applies the selection to Claude Code, Codex, and Gemini on the next send.
+Open **Settings** using the gear at the bottom of the left sidebar. **Skills** lists installed Codex skills and personal and project skills from Claude Code. The switches save to the original harness settings. Claude Code marketplace skills are managed with their plugins. Existing Bridge skills are listed separately. Use **MCPs** to manage Bridge MCP servers and import `mcpServers` JSON. Bridge settings apply across Bridge Rooms.
+
+The Bridge saves file references locally and applies the effective room settings to Claude Code, Codex, and Gemini on the next send. These settings are used by Bridge Rooms. Native clients and imported individual sessions continue to use their own configuration.
 
 The Bridge registers imported MCP servers under a `bridge_` prefix. A server entry can specify a local `command`, `args`, and `env`, or a Streamable HTTP `url` and optional `headers`. Keep private configurations outside the repository. The clients apply their own approval rules. An optional `autoApprove` list names individual tools that the user wants to preapprove for that imported server. The room's read-only profile and restricted reviews exclude imported MCPs.
 

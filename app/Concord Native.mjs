@@ -26,6 +26,22 @@ async function connect(executable, args, options, timeout, work) {
   }
 }
 
+export function claudeTokenUsage(result, assistant) {
+  const modelUsage = result.modelUsage ?? {};
+  const models = Object.values(modelUsage);
+  const limit = modelUsage[assistant?.model]?.contextWindow ?? (models.length === 1 ? models[0].contextWindow : undefined);
+  const usage = assistant?.usage;
+  if (!Number.isSafeInteger(usage?.input_tokens)) return undefined;
+  const used = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0)
+    + (usage.cache_read_input_tokens ?? 0) + (usage.output_tokens ?? 0);
+  return { used, limit };
+}
+
+export function codexTokenUsage(usage) {
+  if (!Number.isSafeInteger(usage?.last?.totalTokens)) return undefined;
+  return { used: usage.last.totalTokens, limit: usage.modelContextWindow };
+}
+
 export async function claudeNative(executable, args, options, timeout, prompt, images, approve) {
   const content = [{ type: 'text', text: prompt }];
   for (const path of images) {
@@ -36,6 +52,7 @@ export async function claudeNative(executable, args, options, timeout, prompt, i
     let inventory;
     let reply;
     let inventoryTimer;
+    let assistant;
     receive(message => {
       if (message.type === 'control_response') {
         const { request_id: id, subtype, response } = message.response ?? {};
@@ -70,11 +87,13 @@ export async function claudeNative(executable, args, options, timeout, prompt, i
           tools: message.tools, skills: message.skills, plugins: message.plugins?.map(plugin => plugin.name ?? plugin),
           mcp: message.mcp_servers?.filter(server => server.status === 'connected').map(server => server.name),
         };
+      } else if (message.type === 'assistant' && message.message?.usage) {
+        assistant = message.message;
       } else if (message.type === 'result') {
         if (message.is_error || !message.result?.trim()) {
           reject(new Error(message.result || 'O Claude Code não respondeu.'));
         } else {
-          reply = { reply: message.result.trim(), session: message.session_id, inventory };
+          reply = { reply: message.result.trim(), session: message.session_id, inventory, tokenUsage: claudeTokenUsage(message, assistant) };
           inventoryTimer = setTimeout(() => resolve(reply), 1500);
           send({ type: 'control_request', request_id: 'concord-inventory',
             request: { subtype: 'get_context_usage', detail: 'summary' } });
@@ -93,6 +112,7 @@ export async function codexNative(executable, args, options, timeout, request, a
     let threadId;
     let reply;
     let compacted = false;
+    let tokenUsage;
     let resolved;
     const completion = new Promise(resolve => { resolved = resolve; });
     function rpc(method, params) {
@@ -141,6 +161,7 @@ export async function codexNative(executable, args, options, timeout, request, a
       if (message.method === 'item/started' && item?.type === 'fileChange') changes.set(item.id, item.changes);
       if (message.method === 'item/completed' && item?.type === 'agentMessage') reply = item.text;
       if (message.method === 'item/completed' && item?.type === 'contextCompaction') compacted = true;
+      if (message.method === 'thread/tokenUsage/updated') tokenUsage = codexTokenUsage(message.params.tokenUsage);
       if (message.method === 'turn/completed') resolved(turn);
     });
     await rpc('initialize', { clientInfo: { name: 'harness_bridge', title: 'Harness Bridge', version: '1.0.0' } });
@@ -213,6 +234,6 @@ export async function codexNative(executable, args, options, timeout, request, a
     ]);
     try { await Promise.race([queries, new Promise(resolve => { inventoryTimer = setTimeout(resolve, 4000); })]); }
     finally { clearTimeout(inventoryTimer); }
-    return { reply: reply.trim(), session: threadId, inventory };
+    return { reply: reply.trim(), session: threadId, inventory, tokenUsage };
   });
 }

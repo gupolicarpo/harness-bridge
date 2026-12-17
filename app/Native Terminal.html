@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<style>
+/* XTERM_CSS */
+html, body { height: 100%; margin: 0; background: #15171c; }
+#terminal { box-sizing: border-box; height: 100%; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="terminal"></div>
+<script>
+/* XTERM_JS */
+</script>
+<script>
+/* FIT_JS */
+</script>
+<script>
+const host = window.chrome.webview;
+const terminal = new Terminal({
+    theme: { background: '#15171c', foreground: '#e1e2ea' },
+    fontFamily: 'Cascadia Mono, Consolas, monospace',
+    fontSize: 14,
+    cursorBlink: true,
+});
+const fit = new FitAddon.FitAddon();
+const container = document.getElementById('terminal');
+terminal.loadAddon(fit);
+terminal.open(container);
+fit.fit();
+terminal.onData(data => host.postMessage({ kind: 'input', data }));
+terminal.onResize(({ cols, rows }) => host.postMessage({ kind: 'size', cols, rows }));
+host.addEventListener('message', ({ data }) => {
+    if (data.kind === 'terminal') terminal.write(data.data);
+});
+new ResizeObserver(() => fit.fit()).observe(container);
+host.postMessage({ kind: 'open', cols: terminal.cols, rows: terminal.rows });
+terminal.focus();
+</script>
+</body>
+</html>
