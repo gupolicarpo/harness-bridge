@@ -1,4 +1,6 @@
-﻿$mailRunner = Join-Path $PSScriptRoot 'Bridge Mail.mjs'
+﻿param([switch] $Headless)
+
+$mailRunner = Join-Path $PSScriptRoot 'Bridge Mail.mjs'
 $mailProviders = [ordered] @{ gmail = 'Gmail'; outlook = 'Outlook' }
 
 function Get-BridgeMailPath([string] $Provider) {
@@ -79,6 +81,7 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
                 $actions[(Get-BridgeText 'Conectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
             }
         }
+        $actions[(Get-BridgeText 'Adicionar contas Gmail no Composio')] = @{ Kind = 'accounts' }
         $actions[(Get-BridgeText 'Configurar Composio')] = @{ Kind = 'key' }
         $entry = Read-ConcordFields (Get-BridgeText 'E-mail') @(
             @{ Key = 'action'; Label = ($accountStatus -join [Environment]::NewLine); Choices = @($actions.Keys) }
@@ -86,6 +89,10 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
         if (!$entry) { return }
         $action = $actions[$entry.action]
         if (!$action) { return }
+    }
+    if ($action.Kind -eq 'accounts') {
+        Start-Process 'https://dashboard.composio.dev'
+        return
     }
     $provider = $action.Provider
     $lock = $null
@@ -231,6 +238,15 @@ function Start-BridgeMailSearch([string] $Query, [switch] $FromAgent) {
     }
 }
 
+function Format-BridgeMailMessages($Messages) {
+    foreach ($message in $Messages) {
+        $date = if ($message.date) { ([DateTimeOffset] $message.date).ToLocalTime().ToString('yyyy-MM-dd HH:mm') }
+            else { Get-BridgeText 'Data indisponível' }
+        $id = if ($message.id) { " · $($message.id)" } else { '' }
+        "• $date · $($message.from -replace '\s+', ' ') · $($message.subject -replace '\s+', ' ')$id"
+    }
+}
+
 function Receive-BridgeMail {
     $job = $state.MailJob
     if (!$job) { return }
@@ -276,13 +292,20 @@ function Receive-BridgeMail {
                     $sections.Add((Get-BridgeText '{0} confirmou a ação de e-mail.' @($name)))
                     continue
                 }
+                if ($null -ne $result.mailboxes) {
+                    foreach ($box in $result.mailboxes) {
+                        $label = if ($box.mailbox) { "Gmail · $($box.mailbox -replace '\s+', ' ')" }
+                            else { "Gmail $($box.number)" }
+                        $lines = if ($box.unavailable) { Get-BridgeText 'Não foi possível consultar {0}. Reconecte a conta.' @($label) }
+                            elseif ($box.messages.Count) { Format-BridgeMailMessages $box.messages }
+                            else { Get-BridgeText 'Nenhuma mensagem encontrada.' }
+                        $sections.Add($label + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
+                    }
+                    continue
+                }
                 $lines = @(
                     foreach ($folder in $result.folders) { "• $($folder.name -replace '\s+', ' ') · $($folder.id)" }
-                    foreach ($message in $result.messages) {
-                        $date = ([DateTimeOffset] $message.date).ToLocalTime().ToString('yyyy-MM-dd HH:mm')
-                        $id = if ($message.id) { " · $($message.id)" } else { '' }
-                        "• $date · $($message.from -replace '\s+', ' ') · $($message.subject -replace '\s+', ' ')$id"
-                    }
+                    Format-BridgeMailMessages $result.messages
                 )
                 if (!$lines.Count) { $lines = @(Get-BridgeText 'Nenhuma mensagem encontrada.') }
                 $sections.Add($name + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
@@ -312,4 +335,4 @@ function Receive-BridgeMail {
     }
 }
 
-$MailAccounts.Add_Click({ Show-BridgeMailMenu })
+if (!$Headless) { $MailAccounts.Add_Click({ Show-BridgeMailMenu }) }

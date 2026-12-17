@@ -119,11 +119,13 @@ Expand **Agents → Web Research** and choose **New search**. A `/web <question>
 
 ## Gmail and Outlook in the room
 
-The room can search one Gmail account and one Outlook account. Expand **Agents** in the left sidebar, just after **Claude Code**, then expand **Email**. Choose **Email accounts** to connect each account in your browser. Choose **Search email** to start a search, or send `/email invoice` to search by subject in both accounts. Results show the provider, date, sender and subject, with up to eight matches per account. Search results stay in the local history of the view where you requested them. Mail results are excluded from the room's automatic model context. [Gmail message search](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) · [Microsoft Graph message search](https://learn.microsoft.com/en-us/graph/search-query-parameter)
+The Bridge can search multiple Gmail mailboxes through Composio Connect and one Outlook mailbox. Expand **Agents** in the left sidebar, just after **Claude Code**, then expand **Email**. Choose **Email accounts** to connect each account in your browser. Choose **Search email** to start a search, or send `/email invoice` to search by subject across connected mailboxes. Results show the mailbox, date, sender and subject, with up to eight matches per account. Search results stay in the local history of the view where you requested them. Mail results are excluded from the room's automatic model context. [Gmail message search](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) · [Microsoft Graph message search](https://learn.microsoft.com/en-us/graph/search-query-parameter)
 
 ### Through Composio
 
-Select **Email → Connect Gmail through Composio** or **Connect Outlook through Composio**, then sign in in your browser. This connects through the Composio MCP without entering an API key. Composio processes the requests with its default account for that provider. If that account changes, reconnect it in the Bridge. The room supports these commands for those connections:
+Select **Email → Connect Gmail through Composio** or **Connect Outlook through Composio**, then sign in in your browser. This connects through the Composio MCP without entering an API key. Gmail subject searches use each active private Gmail connection under the same Composio profile and deduplicate by mailbox address. The results are grouped by mailbox. To add another Gmail, choose **Add Gmail accounts in Composio** in **Email accounts**, then open **For You → Connect Apps** and authorize the additional Google account. The next search picks it up.
+
+Outlook and Gmail write actions use the configured provider connection. If its default changes, reconnect it in the Bridge. The room supports these commands for those connections:
 
 | Room command | Action |
 | --- | --- |
@@ -153,6 +155,12 @@ Choose **Connect Gmail directly** or **Connect Outlook directly** to use your ow
 2. **Outlook.** In Microsoft Entra, register an app that supports both organizational accounts and personal Microsoft accounts. Add **Mobile and desktop applications** as a platform with redirect URI `http://localhost`. Under **API permissions**, add the delegated Microsoft Graph permission `Mail.Read`. Copy the **Application (client) ID** into **Email → Connect Outlook**. A work or school account may require organizational consent. [Microsoft app registration](https://learn.microsoft.com/en-us/graph/auth-register-app-v2) · [Microsoft Graph permissions](https://learn.microsoft.com/en-us/graph/permissions-reference#mailread)
 
 Refresh tokens are protected by Windows for the current desktop user. **Disconnect** removes the saved connection from the Bridge. Previously displayed matches remain in the local room history.
+
+## Email watch and Discord moderation
+
+Open **Agents → Email watch** for separate unread-mail reports. **Schedule** enables, pauses, or runs the check on demand. The Windows Task Scheduler runs it daily at 09:00, 18:00, and 22:00 in the computer's local time while the current Windows user is signed in, even with the Bridge window closed. It reads up to eight unread messages per connected mailbox, starting with the last 24 hours on its first run and then from the previous successful check. The reports contain sender, subject, and time and stay local. Keep the checkout and Node.js at their installed paths so Windows can run the task.
+
+Open **Agents → Discord moderation → Configure Discord**. Connect the Discord bot through Composio and save a channel ID. Send a question to ask the selected model about recent channel messages, or use **Review channel now** or `/review` for the rules-only review. The review checks up to 30 messages and can use a smaller batch when Composio limits the response. The report flags repeated text and mass mentions for manual review. The connector needs access to the channel and read history; the bot's Message Content intent controls whether text is available. The Bridge records a review report without sending messages or changing Discord.
 
 ## Ask for a second opinion
 

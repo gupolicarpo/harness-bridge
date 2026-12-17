@@ -117,10 +117,15 @@ export async function authorize(key, client) {
   }
 }
 
-export async function searchMail(key, connection, query, composio, connectReader) {
-  const provider = providers[key];
+function normalizeSubject(query) {
   const term = query.trim().replace(/["\\{}]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!term || term.length > 150) throw new Error('Enter a subject phrase of up to 150 characters.');
+  return term;
+}
+
+export async function searchMail(key, connection, query, composio, connectReader, watchSince) {
+  const provider = providers[key];
+  const term = watchSince ? '' : normalizeSubject(query);
   const result = {};
   let read;
   if (connectReader) {
@@ -138,7 +143,8 @@ export async function searchMail(key, connection, query, composio, connectReader
   try {
     if (key === 'gmail') {
       const list = await read(gmail + '/messages?' + new URLSearchParams({
-        q: 'subject:"' + term + '"', maxResults: '8',
+        q: watchSince ? 'is:unread after:' + Math.floor(Date.parse(watchSince) / 1000) : 'subject:"' + term + '"',
+        maxResults: '8',
       }));
       result.messages = await Promise.all((list.messages ?? []).slice(0, 8).map(async ({ id }) => {
         const params = new URLSearchParams([
@@ -155,8 +161,11 @@ export async function searchMail(key, connection, query, composio, connectReader
         };
       }));
     } else {
+      const filter = watchSince
+        ? { $filter: 'receivedDateTime ge ' + watchSince + ' and isRead eq false', $orderby: 'receivedDateTime desc' }
+        : { $search: '"subject:' + term + '"' };
       const list = await read(outlook + '/messages?' + new URLSearchParams({
-        $search: '"subject:' + term + '"', $select: 'id,subject,from,receivedDateTime', $top: '8',
+        ...filter, $select: 'id,subject,from,receivedDateTime', $top: '8',
       }));
       result.messages = (list.value ?? []).slice(0, 8).map(message => ({
         ...(connectReader ? { id: message.id } : {}),
@@ -232,12 +241,25 @@ async function main() {
   let input = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
-  const { action, provider, client, connection, query, composio, fields } = JSON.parse(input);
+  const { action, provider, client, connection, query, composio, fields, since } = JSON.parse(input);
   if (!Object.hasOwn(providers, provider)) throw new Error('Unknown email provider.');
   if (action === 'connect') return authorize(provider, client);
   if (action === 'composio-connect') return connectComposio(provider, composio);
   if (action === 'connect-keyless') return withComposioConnect(provider);
+  if (action === 'watch') {
+    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) throw new Error('Invalid mail watch interval.');
+    const start = new Date(since).toISOString();
+    if (connection?.backend === 'composio-connect') {
+      return provider === 'gmail'
+        ? withComposioConnect(provider, connection, null, '', start)
+        : withComposioConnect(provider, connection, read => searchMail(provider, connection, '', composio, read, start));
+    }
+    return searchMail(provider, connection, '', composio, null, start);
+  }
   if (connection?.backend === 'composio-connect') {
+    if (provider === 'gmail' && action === 'search') {
+      return withComposioConnect(provider, connection, null, normalizeSubject(query));
+    }
     return withComposioConnect(provider, connection, request => action === 'search'
       ? searchMail(provider, connection, query, composio, request)
       : changeMail(provider, action, fields ?? {}, request));

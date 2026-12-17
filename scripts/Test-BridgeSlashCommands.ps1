@@ -142,6 +142,70 @@ try {
         Close-NativeSession
     }
 
+    function Start-RoomCall($Request) {
+        $script:reportRequest = $Request
+        $process = [pscustomobject] @{ HasExited = $true; ExitCode = 0 }
+        $process | Add-Member ScriptMethod Dispose {}
+        $output = switch ($Request.action) {
+            'review' { '{"reviewed":1,"textAvailable":true,"flags":[],"excerpts":[{"text":"Example message"}]}' }
+            'discord-answer' { '{"reply":"Example answer"}' }
+            default { '{}' }
+        }
+        return @{ Process = $process; Output = @{ IsCompleted = $true; Result = $output } }
+    }
+    $state.Models.claude = @(@{ id = 'sonnet'; name = 'Sonnet'; efforts = @('low','medium') })
+    foreach ($agentId in @('mail-watch','discord-review')) {
+        Assert-Equal ($bridgeAgents.Contains($agentId)) $true "$agentId is registered"
+        Assert-Equal $bridgeAgents[$agentId].OpenButton.Tag $agentId "$agentId links to its own session"
+        $state.AgentView = $agentId
+        Sync-AgentModelControls $agentId
+        Assert-Equal $AgentModelControls.Visibility 'Visible' "$agentId shows the selectors"
+        Assert-Equal $AgentHarness.Items.Count 3 "$agentId lists the three report harnesses"
+        $AgentModel.SelectedValue = 'sonnet'
+        $AgentEffort.SelectedValue = 'low'
+        $reportRole = if ($agentId -eq 'mail-watch') { 'mail' } else { 'assistant' }
+        Add-BridgeAgentMessage $agentId $reportRole 'Fixture' "$agentId report"
+        & $bridgeAgents[$agentId].Submit '/summarize'
+        Assert-Equal $script:reportRequest.action 'report-summary' "$agentId routes to the report action"
+        Assert-Equal $script:reportRequest.harness 'claude' "$agentId uses the selected harness"
+        Assert-Equal $script:reportRequest.model 'sonnet' "$agentId uses the selected model"
+        Assert-Equal $script:reportRequest.effort 'low' "$agentId uses the selected effort"
+        Assert-Equal $script:reportRequest.question "$agentId report" "$agentId uses its own report"
+        $state.WebJob.Lock.Dispose()
+        $state.WebJob = $null
+        $state.AgentView = $null
+    }
+    function Read-BridgeMailConnection($Provider) { return @{ backend = 'composio-connect' } }
+    function Read-ConcordFields($Title, $Fields) {
+        $script:discordSetupAsked = $true
+        return @{ channel = 'https://discord.com/channels/111111111111111111/222222222222222222' }
+    }
+    $state.AgentView = 'discord-review'
+    $AgentConversationDraft.Text = 'Confira as últimas mensagens'
+    $AgentConversationSend.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Assert-Equal $script:discordSetupAsked $true 'First Discord message opens channel setup'
+    Assert-Equal $script:reportRequest.action 'review' 'Plain Discord message starts the review'
+    Assert-Equal $script:reportRequest.channel '222222222222222222' 'Discord review accepts a copied channel link'
+    Assert-Equal (Read-ConversationPreferences (Join-Path $directory 'discord-review.json')).channel '222222222222222222' 'Discord keeps the channel for future reviews'
+    Assert-Equal $AgentConversationDraft.Text '' 'Discord clears the submitted draft'
+    Assert-Equal $script:reportRequest.includeText $true 'Conversational review includes excerpts for the model'
+    Assert-Equal $AgentConversationProgress.Visibility 'Visible' 'Activity is visible while Discord reads'
+    Receive-DiscordReview
+    Assert-Equal $script:reportRequest.action 'discord-answer' 'Normal message asks a model for an answer'
+    Assert-Equal $script:reportRequest.request 'Confira as últimas mensagens' 'Discord passes the original request'
+    Assert-Equal $script:reportRequest.model 'sonnet' 'Discord uses the selected model'
+    Assert-Equal $script:reportRequest.effort 'low' 'Discord uses the selected effort'
+    Assert-Equal ((ConvertFrom-Json $script:reportRequest.question).excerpts[0].text) 'Example message' 'Discord passes the read evidence'
+    Assert-Equal $AgentConversationProgress.Visibility 'Visible' 'Activity stays visible during the model response'
+    Receive-BridgeWebSearch
+    Assert-Equal $AgentConversationProgress.Visibility 'Collapsed' 'Activity hides when the model responds'
+    Assert-Equal ($AgentConversationMessages.ItemsSource | Select-Object -Last 1).content 'Example answer' 'Model answer reaches the agent history'
+    & $bridgeAgents['discord-review'].Submit '/review'
+    Assert-Equal $script:reportRequest.includeText $false 'Rules-only command does not forward message text'
+    Receive-DiscordReview
+    Assert-Equal ($null -eq $state.WebJob) $true 'Rules-only command does not start a model'
+    $state.AgentView = $null
+    Assert-Equal ((Get-BridgeAgentHistory 'mail-watch') -eq (Get-BridgeAgentHistory 'discord-review')) $false 'New agents keep separate histories'
     Assert-Equal $SettingsTab.Visibility 'Collapsed' 'Settings is absent from room tabs'
     $OpenSettings.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     $window.UpdateLayout()

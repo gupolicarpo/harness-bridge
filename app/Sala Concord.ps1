@@ -761,8 +761,17 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                 </StackPanel>
               </WrapPanel>
               <TextBlock x:Name="AgentModelHint" Foreground="#A5A9B6" TextWrapping="Wrap" Margin="0,2,0,0"/>
-              <TextBlock x:Name="AgentConversationStatus" Foreground="#A5A9B6" TextWrapping="Wrap" Margin="0,8,0,0"/>
             </StackPanel>
+            <DockPanel DockPanel.Dock="Bottom" Margin="4,7,0,0">
+              <StackPanel x:Name="AgentConversationProgress" DockPanel.Dock="Left" Orientation="Horizontal" Visibility="Collapsed"
+                          Margin="0,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Ellipse Width="5" Height="5" Fill="#ACC6FF" Margin="0,0,4,0"/>
+                <Ellipse Width="5" Height="5" Fill="#ACC6FF" Margin="0,0,4,0"/>
+                <Ellipse Width="5" Height="5" Fill="#ACC6FF"/>
+              </StackPanel>
+              <TextBlock x:Name="AgentConversationStatus" Foreground="#A5A9B6" TextWrapping="Wrap" FontSize="12"
+                         VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
             <Border DockPanel.Dock="Bottom" CornerRadius="14" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" Padding="10" Margin="0,10,0,0">
               <DockPanel>
                 <Button x:Name="AgentConversationSend" DockPanel.Dock="Right" Content="↑" Width="36" Height="36" Padding="0" Margin="8,0,0,0"
@@ -961,7 +970,7 @@ foreach ($name in 'Claude','Codex','Gemini','GeminiFamily','GeminiEffort','Gemin
     'AgentModelControls','AgentHarness','AgentModel','AgentEffort','AgentModelHint',
     'SettingsTab','ExtensionSettings','BackFromSettings','ShowSkillSettings','ShowMcpSettings','McpSettingsSection','SkillSettingsSection','McpSettingsRows','SkillSettingsRows','EmptyMcpSettings','ImportMcp','ExtensionActions','SaveExtensions','ResetExtensions','ExtensionStatus','NativeSkillRows','NativeSkillStatus','RefreshSkills','BridgeSkillsHeading',
     'WorkflowsTab','WorkflowFolder','WorkflowToggle','WorkflowDisabledHint','WorkflowConfiguration','WorkflowPickers','WorkflowDraft','WorkflowContextPanel','WorkflowContext','RunWorkflow','WorkflowRuns','WorkflowPlan','WorkflowPlanRows','AddWorkflowTask','SaveWorkflowPlan','ApproveWorkflowPlan','WorkflowHistory','WorkflowStatus','RoomToWorkflow',
-    'AgentConversation','AgentConversationTitle','AgentConversationStatus','AgentConversationSend','AgentConversationDraft','AgentConversationMessages','BackFromAgent',
+    'AgentConversation','AgentConversationTitle','AgentConversationStatus','AgentConversationProgress','AgentConversationSend','AgentConversationDraft','AgentConversationMessages','BackFromAgent',
     'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed',
     'GeminiActivity','GeminiActivityText','GeminiElapsed','QwenActivity','QwenActivityText','QwenElapsed','DeepSeekActivity','DeepSeekActivityText','DeepSeekElapsed','AttachFile','DraftFiles','VoiceInput','MicIcon','StopRecordingIcon','ReadReplies') {
     Set-Variable -Name $name -Value $window.FindName($name)
@@ -1096,6 +1105,23 @@ function Test-RoomSlashCommand([string] $Text) {
     return ($Text.Trim() -match '^/(?:$|[a-z][a-z0-9-]*(?:\s|$))')
 }
 
+function Update-SpecialistActivity {
+    $agent = $state.AgentView
+    $active = $agent -and (
+        $state.WebJob.Agent -eq $agent -or
+        ($agent -eq 'email' -and ($state.MailJob.FromAgent -or $state.MailJob.Mode -eq 'connect')) -or
+        ($agent -eq 'discord-review' -and $jobAgents.Discord.Action -eq 'review') -or
+        ($agent -eq 'mail-watch' -and $jobAgents.MailProcess)
+    )
+    $AgentConversationProgress.Visibility = if ($active) { 'Visible' } else { 'Collapsed' }
+    if ($active) {
+        $dot = [int] ([Math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 230) % 3)
+        for ($i = 0; $i -lt $AgentConversationProgress.Children.Count; $i++) {
+            $AgentConversationProgress.Children[$i].Opacity = if ($i -eq $dot) { 1.0 } else { 0.3 }
+        }
+    }
+}
+
 function Show-Status {
     $idle = !$state.Workflow -and !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn -and !$state.MailJob -and !$state.WebJob
     $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
@@ -1136,7 +1162,7 @@ function Show-Status {
     $ClaudeEffort.IsEnabled = $Claude.IsEnabled -and $ClaudeEffort.Items.Count -gt 1
     $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
     $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
-    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob -and !$extensionEditor.Job
+    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob -and !$extensionEditor.Job -and !$jobAgents.Discord
     $LanguagePicker.IsEnabled = $ReloadApp.IsEnabled -and !$dashboardState.Job
     $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
     $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { (Get-BridgeText 'Verificando conexão…') } else { (Get-BridgeText 'Diagnóstico de conexão') }
@@ -1179,11 +1205,13 @@ function Show-Status {
     $mailCommand = $Draft.Text.Trim() -match '^/email(?:\s|$)'
     $webCommand = $Draft.Text.Trim() -match '^/web(?:\s|$)'
     $mailSignIn = $state.MailJob.Mode -eq 'connect'
-    foreach ($agent in $bridgeAgents.Values) { $agent.OpenButton.IsEnabled = $idle }
-    $AgentConversationSend.IsEnabled = $idle -and [bool] $AgentConversationDraft.Text.Trim()
-    $AgentConversationDraft.IsReadOnly = !$idle
-    $AgentModelControls.IsEnabled = $idle
-    $BackFromAgent.IsEnabled = $idle
+    $agentIdle = $idle -and !$jobAgents.Discord
+    foreach ($agent in $bridgeAgents.Values) { $agent.OpenButton.IsEnabled = $agentIdle }
+    $AgentConversationSend.IsEnabled = $agentIdle -and [bool] $AgentConversationDraft.Text.Trim()
+    $AgentConversationDraft.IsReadOnly = !$agentIdle
+    $AgentModelControls.IsEnabled = $agentIdle
+    $BackFromAgent.IsEnabled = $agentIdle
+    Update-SpecialistActivity
     $AgentConversationStatus.Text = if ($state.AgentView) { & $bridgeAgents[$state.AgentView].Status }
     $MailAccounts.IsEnabled = $idle -or $mailSignIn
     $MailAccounts.Content = if ($mailSignIn) { Get-BridgeText 'Cancelar login' } else { Get-BridgeText 'Contas de e-mail' }
@@ -1927,10 +1955,11 @@ function Start-BridgeWebSearch([string] $Question) {
     Start-BridgeSpecialistCall 'web' $Question
 }
 
-function Start-BridgeSpecialistCall([string] $Agent, [string] $Question) {
+function Start-BridgeSpecialistCall([string] $Agent, [string] $Question, [string] $DisplayText, [string] $DiscordQuestion) {
     $entry = $bridgeAgents[$Agent]
     $notice = $entry.NoticeKey
-    if (!$Question -or $Question.Length -gt 2000) {
+    $limit = if ($entry.ModelAction -eq 'report-summary') { 12000 } else { 2000 }
+    if (!$Question -or $Question.Length -gt $limit) {
         $state[$notice] = Get-BridgeText 'Digite uma mensagem de até 2.000 caracteres.'
         Show-Status
         return
@@ -1938,7 +1967,7 @@ function Start-BridgeSpecialistCall([string] $Agent, [string] $Question) {
     $lock = $call = $null
     try {
         $path = Get-BridgeAgentHistory $Agent
-        $lock = if ($Agent -eq 'email') { Open-BridgeMailLock }
+        $lock = if ($Agent -in 'email','mail-watch') { Open-BridgeMailLock }
         else { [IO.File]::Open($path + '.lock', 'OpenOrCreate', 'ReadWrite', 'None') }
         $harness = [string] $AgentHarness.SelectedItem.Tag
         $label = "$($entry.Title) · $($specialistHarnessNames[$harness])"
@@ -1952,9 +1981,16 @@ function Start-BridgeSpecialistCall([string] $Agent, [string] $Question) {
                 $modelId = $model.variants[$effort]
             }
         }
-        $call = Start-RoomCall @{ action = $entry.ModelAction; directory = $directory; question = $Question
+        $request = @{ action = $entry.ModelAction; directory = $directory; question = $Question
             harness = $harness; model = $modelId; effort = $effort }
-        Add-BridgeAgentMessage $Agent "$Agent-query" (Get-BridgeText 'Você') $Question
+        if ($DiscordQuestion) {
+            $request.action = 'discord-answer'
+            $request.request = $DiscordQuestion
+        }
+        $call = Start-RoomCall $request
+        if (!$DiscordQuestion) {
+            Add-BridgeAgentMessage $Agent "$Agent-query" (Get-BridgeText 'Você') $(if ($DisplayText) { $DisplayText } else { $Question })
+        }
         $state.WebJob = @{ Call = $call; Lock = $lock; Agent = $Agent; Notice = $notice; Label = $label }
         $lock = $call = $null
         $state[$notice] = Get-BridgeText 'Processando com {0}…' @($specialistHarnessNames[$harness])
@@ -2211,6 +2247,7 @@ Register-BridgeAgent -Id 'web' -Title 'Pesquisa Web' -Icon 0xE721 -OpenLabel 'No
     Start-BridgeWebSearch $question
     if ($state.WebJob) { $AgentConversationDraft.Clear() }
 }
+. (Join-Path $PSScriptRoot 'Bridge Agent Jobs.ps1')
 $AgentHarness.Add_SelectionChanged({
     if ($state.SyncingAgentModels -or !$state.AgentView -or !$AgentHarness.SelectedItem.Tag) { return }
     Sync-AgentModelControls $state.AgentView $AgentHarness.SelectedItem.Tag
@@ -2345,18 +2382,22 @@ $ticker.Add_Tick({
     if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
     Receive-Participants; Receive-WorkflowStep; Receive-Attachments; Receive-ModelCatalog; Receive-BridgeMail; Receive-BridgeWebSearch
     Complete-WorkspaceAction; Complete-AppReload; Complete-ConnectionDiagnostics; Complete-SessionCompaction
+    Receive-DiscordReview
+    Receive-MailWatch
+    Update-SpecialistActivity
 })
 $autoRefresh = [Windows.Threading.DispatcherTimer]::new()
 $autoRefresh.Interval = [TimeSpan]::FromSeconds(10)
 $autoRefresh.Add_Tick({
     Sync-SessionSidebar
+    Sync-MailWatchHistory
     if ((Test-ProjectToolsVisible) -and $dashboardState.Data) {
         Start-WorkspaceAction snapshot $null Snapshot -Quiet
     }
 })
 $window.Add_Closing({
     if ($state.Reload) { $_.Cancel = $true; return }
-    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob -or $state.WebJob -or $extensionEditor.Writing) {
+    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob -or $state.WebJob -or $extensionEditor.Writing -or $jobAgents.Discord) {
         $_.Cancel = $true
         $state.Notice = (Get-BridgeText 'Aguarde a operação em andamento para fechar a sala.')
         Show-Status
