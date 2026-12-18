@@ -1,10 +1,11 @@
 ﻿$sidebarDirectory = if ($TestWorkspace) { $workspaceRoot } else { $directory }
 $sidebarPath = Join-Path $sidebarDirectory 'session-sidebar.json'
-$sidebar = @{ since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); pinned = @{}; seen = @{} }
+$sidebar = @{ since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); pinned = @{}; seen = @{}; archived = @{} }
 
-function Save-SessionSidebar {
+function Save-SessionSidebar([switch] $ThrowOnFailure) {
     try { Write-ConversationFile $sidebarPath (ConvertTo-Json $sidebar -Depth 4 -Compress) }
     catch {
+        if ($ThrowOnFailure) { throw }
         $state.Notice = (Get-BridgeText 'Não foi possível salvar as preferências da barra lateral.')
         Show-Status
     }
@@ -14,7 +15,7 @@ function Initialize-SessionSidebar {
     $saved = Read-ConversationPreferences $sidebarPath
     if (!$saved.since) { Save-SessionSidebar; return }
     $sidebar.since = [long] $saved.since
-    foreach ($name in 'pinned','seen') {
+    foreach ($name in 'pinned','seen','archived') {
         foreach ($entry in $saved.$name.PSObject.Properties) { $sidebar[$name][$entry.Name] = $entry.Value }
     }
 }
@@ -48,7 +49,7 @@ function Test-SessionSearch([string] $Title, [string] $Folder) {
     return !$query -or "$Title`n$Folder".IndexOf($query, [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
-function New-SessionNode([string] $Title, $Tag = $null, [string] $Folder = '', [string] $Key = '', [bool] $Unread = $false) {
+function New-SessionNode([string] $Title, $Tag = $null, [string] $Folder = '', [string] $Key = '', [bool] $Unread = $false, [bool] $Archived = $false) {
     $item = [Windows.Controls.TreeViewItem]::new()
     $label = [Windows.Controls.TextBlock]::new()
     $label.TextTrimming = 'CharacterEllipsis'
@@ -75,7 +76,7 @@ function New-SessionNode([string] $Title, $Tag = $null, [string] $Folder = '', [
     $label.Inlines.Add([Windows.Documents.Run]::new($Title))
     [Windows.Automation.AutomationProperties]::SetName($item, $name)
     if ($Key) {
-        $item.ToolTip += (Get-BridgeText "`nClique com o botão direito para fixar ou desafixar.")
+        $item.ToolTip += "`n" + (Get-BridgeText 'Clique com o botão direito para gerenciar a sessão.')
         $menu = [Windows.Controls.ContextMenu]::new()
         $action = [Windows.Controls.MenuItem]::new()
         $action.Header = if ($sidebar.pinned.ContainsKey($Key)) { (Get-BridgeText 'Desafixar conversa') } else { (Get-BridgeText 'Fixar conversa') }
@@ -88,10 +89,45 @@ function New-SessionNode([string] $Title, $Tag = $null, [string] $Folder = '', [
             if ($key.StartsWith('bridge:')) { Sync-SessionTree }
             else { Show-NativeFolder ($key.Split(':')[0]) }
         })
-        [void] $menu.Items.Add($action)
+        if (!$Archived) { [void] $menu.Items.Add($action) }
+        foreach ($operation in $(if ($Archived) { 'unarchive' } else { 'archive' }), 'delete') {
+            $manage = [Windows.Controls.MenuItem]::new()
+            $manage.Header = switch ($operation) {
+                'archive' { Get-BridgeText 'Arquivar sessão' }
+                'unarchive' { Get-BridgeText 'Restaurar sessão' }
+                'delete' { Get-BridgeText 'Excluir sessão…' }
+            }
+            $manage.Tag = @{ Operation = $operation; Session = $Tag; Title = $Title; Key = $Key }
+            $manage.Add_Click({ Invoke-SessionManagement $this.Tag })
+            [void] $menu.Items.Add($manage)
+        }
         $item.ContextMenu = $menu
     }
     return $item
+}
+
+function Invoke-SessionManagement($Action) {
+    if (!$ConversationPicker.IsEnabled -or $state.SessionManagement) { return }
+    if ($Action.Operation -eq 'delete') {
+        $message = if ($Action.Key.StartsWith('bridge:')) {
+            Get-BridgeText 'Excluir permanentemente o histórico e o rascunho de “{0}” no Bridge? As subsessões serão preservadas.' @($Action.Title)
+        } elseif ($Action.Session.NativeAgent -eq 'codex') {
+            Get-BridgeText 'Excluir permanentemente “{0}” do Codex e as sessões que ele criou a partir dela?' @($Action.Title)
+        } else {
+            Get-BridgeText 'Excluir permanentemente o histórico local de “{0}” no Claude Code?' @($Action.Title)
+        }
+        if ([Windows.MessageBox]::Show($window, $message, (Get-BridgeText 'Excluir sessão…'),
+            'YesNo', 'Warning', 'No') -ne 'Yes') { return }
+    }
+    try {
+        if (!$ConversationPicker.IsEnabled -or $state.SessionManagement) { return }
+        if ($Action.Key.StartsWith('bridge:')) { Update-BridgeRoomSession $Action }
+        else { Start-NativeSessionManagement $Action }
+    } catch { Show-SessionManagementError $_.Exception.Message }
+}
+
+function Show-SessionManagementError([string] $Detail) {
+    [void] [Windows.MessageBox]::Show($window, (Get-BridgeText $Detail), (Get-BridgeText 'Não foi possível gerenciar a sessão.'), 'OK', 'Error')
 }
 
 function Sync-SessionSidebar {

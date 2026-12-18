@@ -8,17 +8,11 @@ function Get-BridgeMailPath([string] $Provider) {
 }
 
 function Read-BridgeMailConnection([string] $Provider) {
-    $path = Get-BridgeMailPath $Provider
-    if (![IO.File]::Exists($path)) { return }
-    $secret = ConvertTo-SecureString ([IO.File]::ReadAllText($path))
-    try { ConvertFrom-Json ([Net.NetworkCredential]::new('', $secret).Password) }
-    finally { $secret.Dispose() }
+    Read-BridgeProtectedRecord (Get-BridgeMailPath $Provider)
 }
 
 function Write-BridgeMailConnection([string] $Provider, $Connection) {
-    $secret = ConvertTo-SecureString (ConvertTo-Json $Connection -Depth 4 -Compress) -AsPlainText -Force
-    try { Write-ConversationFile (Get-BridgeMailPath $Provider) (ConvertFrom-SecureString $secret) }
-    finally { $secret.Dispose() }
+    Write-BridgeProtectedRecord (Get-BridgeMailPath $Provider) $Connection
 }
 
 function Open-BridgeMailLock {
@@ -26,6 +20,7 @@ function Open-BridgeMailLock {
 }
 
 function Set-BridgeComposioKey {
+    if ($Headless -or $Sections.SelectedItem -ne $SettingsTab -or !$ShowCredentialSettings.IsChecked) { return }
     $entry = Read-ConcordFields (Get-BridgeText 'Configurar Composio') @(
         @{ Key = 'key'; Label = (Get-BridgeText 'Chave de API do projeto Composio'); Secret = $true }
     )
@@ -39,7 +34,8 @@ function Set-BridgeComposioKey {
     return $config
 }
 
-function Show-BridgeMailMenu([string] $ConnectProvider) {
+function Show-BridgeMailMenu([string] $ConnectProvider, [switch] $Credentials) {
+    if ($Credentials -and ($Headless -or $Sections.SelectedItem -ne $SettingsTab -or !$ShowCredentialSettings.IsChecked)) { return }
     if ($state.MailJob.Mode -eq 'connect') {
         if ($ConnectProvider) { return }
         $job = $state.MailJob
@@ -50,12 +46,23 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
         $job.Lock.Dispose()
         $state.MailJob = $null
         $state.Notice = Get-BridgeText 'Login cancelado.'
+        if ($job.Settings) { $state.MailCredentialNotice = $state.Notice }
         Show-Status
         return
     }
     if ($ConnectProvider) {
         if (!$mailProviders.Contains($ConnectProvider)) { throw 'Provedor de e-mail inválido.' }
         $action = @{ Provider = $ConnectProvider; Kind = 'keyless' }
+    } elseif ($Credentials) {
+        $choices = [ordered] @{}
+        foreach ($provider in $mailProviders.Keys) {
+            $choices[(Get-BridgeText 'Conectar {0} diretamente' @($mailProviders[$provider]))] = $provider
+        }
+        $entry = Read-ConcordFields (Get-BridgeText 'Configurar OAuth') @(
+            @{ Key = 'action'; Label = (Get-BridgeText 'Selecione uma ação…'); Choices = @($choices.Keys) }
+        )
+        if (!$entry -or !$choices[$entry.action]) { return }
+        $action = @{ Provider = $choices[$entry.action]; Kind = 'direct' }
     } else {
         $actions = [ordered] @{}
         $actions[(Get-BridgeText 'Selecione uma ação…')] = $null
@@ -73,16 +80,13 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
             if ($saved) {
                 $actions[(Get-BridgeText 'Reconectar {0} pelo Composio' @($name))] = @{ Provider = $provider; Kind = 'keyless' }
                 $actions[(Get-BridgeText 'Reconectar {0} pela chave do projeto Composio' @($name))] = @{ Provider = $provider; Kind = 'composio' }
-                $actions[(Get-BridgeText 'Reconectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
                 $actions[(Get-BridgeText 'Desconectar {0}' @($name))] = @{ Provider = $provider; Kind = 'disconnect' }
             } else {
                 $actions[(Get-BridgeText 'Conectar {0} pelo Composio' @($name))] = @{ Provider = $provider; Kind = 'keyless' }
                 $actions[(Get-BridgeText 'Conectar {0} pela chave do projeto Composio' @($name))] = @{ Provider = $provider; Kind = 'composio' }
-                $actions[(Get-BridgeText 'Conectar {0} diretamente' @($name))] = @{ Provider = $provider; Kind = 'direct' }
             }
         }
         $actions[(Get-BridgeText 'Adicionar contas Gmail no Composio')] = @{ Kind = 'accounts' }
-        $actions[(Get-BridgeText 'Configurar Composio')] = @{ Kind = 'key' }
         $entry = Read-ConcordFields (Get-BridgeText 'E-mail') @(
             @{ Key = 'action'; Label = ($accountStatus -join [Environment]::NewLine); Choices = @($actions.Keys) }
         )
@@ -98,10 +102,6 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
     $lock = $null
     try {
         $lock = Open-BridgeMailLock
-        if ($action.Kind -eq 'key') {
-            if (Set-BridgeComposioKey) { $state.Notice = Get-BridgeText 'Chave do Composio salva neste computador.' }
-            return
-        }
         if ($action.Kind -eq 'disconnect') {
             [IO.File]::Delete((Get-BridgeMailPath $provider))
             $state.Notice = Get-BridgeText '{0} desconectado deste computador.' @($mailProviders[$provider])
@@ -112,8 +112,11 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
             $request.action = 'connect-keyless'
         } elseif ($action.Kind -eq 'composio') {
             $composio = Read-BridgeMailConnection 'composio'
-            if (!$composio) { $composio = Set-BridgeComposioKey }
-            if (!$composio) { return }
+            if (!$composio) {
+                $state.MailCredentialNotice = Get-BridgeText 'Adicione a chave do projeto Composio e tente conectar a conta novamente.'
+                Show-BridgeSettings 'credentials'
+                return
+            }
             $request.action = 'composio-connect'
             $request.composio = $composio
         } elseif ($provider -eq 'gmail') {
@@ -132,11 +135,12 @@ function Show-BridgeMailMenu([string] $ConnectProvider) {
             $request.client = @{ id = $entry.id }
         }
         $call = Start-RoomCall $request -Script $mailRunner
-        $state.MailJob = @{ Mode = 'connect'; Lock = $lock; Calls = @{ $provider = $call } }
+        $state.MailJob = @{ Mode = 'connect'; Lock = $lock; Calls = @{ $provider = $call }; Settings = [bool] $Credentials }
         $lock = $null
         $state.Notice = Get-BridgeText 'Conclua o login no navegador.'
     } catch {
         $state.Notice = Get-BridgeText 'Não foi possível iniciar a conexão. {0}' @($_.Exception.Message)
+        if ($Credentials) { $state.MailCredentialNotice = $state.Notice }
     } finally {
         if ($lock) { $lock.Dispose() }
         Show-Status
@@ -220,7 +224,7 @@ function Start-BridgeMailSearch([string] $Query, [switch] $FromAgent) {
             $Draft.Clear()
             Save-ConversationPreferences
         }
-        $state.MailJob = @{ Mode = 'search'; FromAgent = [bool] $FromAgent; Lock = $lock; RoomLock = $roomLock; Calls = $calls; Failures = $failures }
+        $state.MailJob = @{ Mode = 'search'; FromAgent = [bool] $FromAgent; Session = $state.AgentSession; Lock = $lock; RoomLock = $roomLock; Calls = $calls; Failures = $failures }
         $lock = $roomLock = $null
         $state.Notice = if ($target) { Get-BridgeText 'Processando a ação de e-mail…' } else { Get-BridgeText 'Pesquisando nas contas de e-mail…' }
     } catch {
@@ -282,6 +286,7 @@ function Receive-BridgeMail {
                 }
                 if ($result.error) {
                     if ($call.Connection.backend -in 'composio','composio-connect') {
+                        Write-BridgeEvent 'email.reply' 'connector-error' $provider
                         $sections.Add("$name · $($result.error)")
                         continue
                     }
@@ -310,6 +315,7 @@ function Receive-BridgeMail {
                 if (!$lines.Count) { $lines = @(Get-BridgeText 'Nenhuma mensagem encontrada.') }
                 $sections.Add($name + [Environment]::NewLine + ($lines -join [Environment]::NewLine))
             } catch {
+                Write-BridgeEvent "email.$($job.Mode)" 'failed' $provider $_
                 if ($job.Mode -eq 'connect') {
                     $state.Notice = Get-BridgeText 'Não foi possível conectar {0}. {1}' @($name, $_.Exception.Message)
                 } else {
@@ -320,7 +326,7 @@ function Receive-BridgeMail {
         if ($job.Mode -eq 'search') {
             $reply = $sections -join ([Environment]::NewLine * 2)
             if ($job.FromAgent) {
-                Add-BridgeAgentMessage 'email' 'mail' (Get-BridgeText 'E-mail') $reply
+                Add-BridgeAgentMessage 'email' 'mail' (Get-BridgeText 'E-mail') $reply -Session $job.Session
             } else {
                 Add-Message 'mail' (Get-BridgeText 'E-mail') $reply
             }
@@ -331,8 +337,25 @@ function Receive-BridgeMail {
         if ($job.RoomLock) { $job.RoomLock.Dispose() }
         $job.Lock.Dispose()
         $state.MailJob = $null
+        if ($job.Settings) { $state.MailCredentialNotice = $state.Notice }
         Show-Status
     }
 }
 
-if (!$Headless) { $MailAccounts.Add_Click({ Show-BridgeMailMenu }) }
+if (!$Headless) {
+    $MailAccounts.Add_Click({ Show-BridgeMailMenu })
+    $MailCredentials.Add_Click({
+        Show-BridgeMailMenu -Credentials
+    })
+    $ComposioCredentials.Add_Click({
+        $lock = $null
+        try {
+            $lock = Open-BridgeMailLock
+            if (Set-BridgeComposioKey) {
+                $state.MailCredentialNotice = Get-BridgeText 'Chave do Composio salva neste computador.'
+            }
+        } catch { $state.MailCredentialNotice = Get-BridgeText 'Não foi possível salvar a chave do Composio.' }
+        finally { if ($lock) { $lock.Dispose() } }
+        Show-Status
+    })
+}

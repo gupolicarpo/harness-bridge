@@ -1,7 +1,8 @@
 ﻿param(
     [ValidateSet('Install','Run','Pause')][string] $Mode = 'Run',
     [string] $NodePath,
-    [ValidateSet('pt','en')][string] $Language = 'pt'
+    [ValidateSet('pt','en')][string] $Language = 'pt',
+    [ValidatePattern('^[a-f0-9]{32}$')][string] $Session
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,8 @@ if ($Mode -eq 'Pause') {
 . (Join-Path $PSScriptRoot 'Bridge Mail.ps1') -Headless
 [void] [IO.Directory]::CreateDirectory($directory)
 $cursorPath = Join-Path $directory 'agent-mail-watch-cursor.json'
-$historyPath = Join-Path $directory 'agent-mail-watch.json'
+$historyName = if ($Session) { "agent-mail-watch-$Session.json" } else { 'agent-mail-watch.json' }
+$historyPath = Join-Path $directory $historyName
 
 function Add-MailWatchReport([string] $Text) {
     $history = @(if ([IO.File]::Exists($historyPath)) {

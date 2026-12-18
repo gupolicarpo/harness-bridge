@@ -139,9 +139,11 @@ export async function codexNative(executable, args, options, timeout, request, a
       } else if (method === 'mcpServer/elicitation/request') {
         const confirmation = params.mode === 'form' && params.requestedSchema
           && !Object.keys(params.requestedSchema.properties ?? {}).length;
-        const allowed = confirmation && await approve('Confirmar solicitação do MCP', {
+        // The private room server asks for the user's approval with the exact child task and access.
+        const roomDelegation = request.roomDelegationServer && params.serverName === request.roomDelegationServer;
+        const allowed = confirmation && (roomDelegation || await approve('Confirmar solicitação do MCP', {
           servidor: params.serverName, mensagem: params.message,
-        });
+        }));
         respond({ action: allowed ? 'accept' : 'decline', content: allowed ? {} : null, _meta: null });
       } else {
         send({ id, error: { code: -32601, message: 'Este tipo de interação não está disponível na sala.' } });

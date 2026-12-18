@@ -31,12 +31,12 @@ function Get-BridgeControlState {
     @{
         workspace = $state.Workspace; room = $state.ConversationId; title = $RoomTitle.Text
         nativeSession = $state.NativeHistory.Id; nativeAgent = $state.NativeHistory.NativeAgent
-        busy = [bool] (!$ConversationPicker.IsEnabled -or $state.Recording -or $state.ApprovalOpen)
+        busy = [bool] (!$ConversationPicker.IsEnabled -or $state.Recording)
         pending = @($state.Round.Pending.Keys | Where-Object { $_ })
         status = if ($state.AgentView) { $AgentConversationStatus.Text } else { $StatusLine.Text }
-        nativeStatus = $NativeHistoryStatus.Text; agentView = $state.AgentView
+        nativeStatus = $NativeHistoryStatus.Text; agentView = $state.AgentView; agentSession = [string] $state.AgentSession
         projectMode = [bool] $ProjectMode.IsChecked; permission = $PermissionProfile.SelectedValue
-        followUp = [bool] $FollowUp.IsChecked; participants = @($participants)
+        followUp = [int] $ReplyRounds.SelectedValue -gt 0; replyRounds = [int] $ReplyRounds.SelectedValue; delegationEnabled = [bool] $DelegationEnabled.IsChecked; participants = @($participants)
         attachments = @($state.Attachments | ForEach-Object name)
         diagnosticsReady = [bool] $state.LastConnectionDiagnostics
         agentsMenuOpen = [bool] ($AgentFolder.IsVisible -and $AgentFolder.IsExpanded)
@@ -44,7 +44,7 @@ function Get-BridgeControlState {
 }
 
 function Assert-BridgeControlIdle {
-    if (!$ConversationPicker.IsEnabled -or $state.Recording -or $state.ApprovalOpen) {
+    if (!$ConversationPicker.IsEnabled -or $state.Recording) {
         throw 'Aguarde a operação em andamento na janela do Bridge.'
     }
 }
@@ -57,12 +57,14 @@ function Assert-BridgeControlRoom($ArgsObject) {
 
 function Invoke-BridgeControl($Request) {
     $argsObject = $Request.arguments
-    if ($Request.action -notin 'status','list','read','diagnostics-result','project-status') { Assert-BridgeControlIdle }
+    if ($Request.action -notin 'status','list','read','diagnostics-result','project-status','logs') { Assert-BridgeControlIdle }
     switch ($Request.action) {
         'status' { return Get-BridgeControlState }
+        'logs' { return @{ path = $bridgeLogPath; entries = @(Get-BridgeLogTail) } }
+        'patreon-storage-check' { return Get-PatreonStorageStatus }
         'list' {
             return @{
-                rooms = @($ConversationPicker.Items | ForEach-Object { @{
+                rooms = @($ConversationPicker.Items | Where-Object { !$sidebar.archived.ContainsKey((Get-BridgeSessionKey $_.Tag)) } | ForEach-Object { @{
                     id = [string] $_.Tag; title = [string] $_.Content; parent = $state.ConversationParents[$_.Tag]
                     pinned = $sidebar.pinned.ContainsKey((Get-BridgeSessionKey $_.Tag))
                 } })
@@ -102,7 +104,7 @@ function Invoke-BridgeControl($Request) {
         'open-room' {
             if ($state.Workspace -ine $argsObject.workspace) { throw 'A pasta ativa mudou. Consulte bridge_status.' }
             $item = $ConversationPicker.Items | Where-Object Tag -CEQ $argsObject.room | Select-Object -First 1
-            if (!$item) { throw 'A sala não existe nesta pasta.' }
+            if (!$item -or $sidebar.archived.ContainsKey((Get-BridgeSessionKey $item.Tag))) { throw 'A sala ativa não existe nesta pasta.' }
             Close-NativeSession
             $ConversationPicker.SelectedItem = $item
             $Sections.SelectedItem = $RoomTab
@@ -166,7 +168,9 @@ function Invoke-BridgeControl($Request) {
                 }
             }
             if ($null -ne $argsObject.projectMode) { $ProjectMode.IsChecked = [bool] $argsObject.projectMode }
-            if ($null -ne $argsObject.followUp) { $FollowUp.IsChecked = [bool] $argsObject.followUp }
+            if ($null -ne $argsObject.replyRounds) { $ReplyRounds.SelectedIndex = [Math]::Max(0, [Math]::Min(5, [int] $argsObject.replyRounds)) }
+            elseif ($null -ne $argsObject.followUp) { $ReplyRounds.SelectedIndex = [int] [bool] $argsObject.followUp }
+            if ($null -ne $argsObject.delegationEnabled) { $DelegationEnabled.IsChecked = [bool] $argsObject.delegationEnabled }
             Save-ConversationPreferences
             Show-Status
         }
@@ -192,6 +196,20 @@ function Invoke-BridgeControl($Request) {
             if ($argsObject.message.Trim() -match '^/web(?:\s|$)') {
                 if (!$state.WebJob -and $argsObject.message.Trim() -ne '/web') { throw $state.WebNotice }
             } elseif (!$state.Round -and !$state.MailJob) { throw $state.Notice }
+        }
+        'send-moderation' {
+            if ($state.AgentView -cne 'discord-review' -or $state.Workspace -ine $argsObject.workspace -or
+                $null -eq $argsObject.session -or [string] $state.AgentSession -cne [string] $argsObject.session) {
+                throw 'A sessão de moderação ativa mudou. Consulte bridge_status antes de continuar.'
+            }
+            $message = ([string] $argsObject.message).Trim()
+            if (!$message -or $message.Length -gt 2000) { throw 'Digite uma mensagem de até 2.000 caracteres.' }
+            if ($AgentConversationDraft.Text.Trim() -and $AgentConversationDraft.Text.Trim() -cne $message) {
+                throw 'A sessão de moderação tem um rascunho diferente na janela.'
+            }
+            $AgentConversationDraft.Text = $message
+            if (!$AgentConversationSend.IsEnabled) { throw 'O envio está indisponível na sessão de moderação.' }
+            $AgentConversationSend.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         }
         'email-connect' {
             Show-BridgeMailMenu ([string] $argsObject.provider)
@@ -223,6 +241,7 @@ function Invoke-BridgeControl($Request) {
         }
         'view' {
             switch ($argsObject.view) {
+                'credentials' { Show-BridgeSettings 'credentials' }
                 'room' { Close-BridgeAgent; Close-NativeSession; $Sections.SelectedItem = $RoomTab }
                 'web-research' { Open-BridgeAgent 'web' }
                 'email' { Open-BridgeAgent 'email' }

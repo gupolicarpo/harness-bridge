@@ -156,13 +156,15 @@ function Invoke-NativeSlashCommand([string] $Message, $Session) {
     }
 }
 
-function Show-NativeFolder([string] $Agent) {
-    $folder = $nativeFolderNodes[$Agent]
+function Show-NativeFolder([string] $FolderKey) {
+    $folder = $nativeFolderNodes[$FolderKey]
     if (!$folder) { return }
-    $result = $nativeFolderResults[$Agent]
+    $archived = $FolderKey.StartsWith('archive:')
+    $agent = ($FolderKey -split ':')[-1]
+    $result = $nativeFolderResults[$FolderKey]
     $matchingSessions = @($result.sessions | Where-Object { $_ -and (Test-SessionSearch $_.title $_.cwd) })
     $searching = [bool] $SessionSearch.Text.Trim()
-    $status = if ($result.error) { $result.error }
+    $status = if ($result.error) { Get-BridgeText $result.error }
         elseif (!$result) { (Get-BridgeText 'Carregando sessões…') }
         elseif (!$matchingSessions.Count) { if ($searching) { (Get-BridgeText 'Nenhum resultado') } else { (Get-BridgeText 'Nenhuma sessão recente') } }
     $rows = foreach ($session in $matchingSessions) {
@@ -171,7 +173,7 @@ function Show-NativeFolder([string] $Agent) {
             Unread = Test-SessionUnread $key $session.updated }
     }
     $signature = ConvertTo-Json -InputObject @($status, $searching, @($rows)) -Depth 5 -Compress
-    if ($signature -ceq $nativeFolderSignatures[$Agent]) { return }
+    if ($signature -ceq $nativeFolderSignatures[$FolderKey]) { return }
     $guard = $state.SyncingTree
     $state.SyncingTree = $true
     try {
@@ -180,21 +182,23 @@ function Show-NativeFolder([string] $Agent) {
             $ordered = @($rows | Where-Object Pinned) + @($rows | Where-Object { $_ -and !$_.Pinned })
             foreach ($row in $ordered) {
                 $session = $row.Session
-                $tag = @{ NativeAgent = $Agent; Id = $session.id; Title = $session.title; Folder = $session.cwd }
-                New-SessionNode $session.title $tag $session.cwd $row.Key $row.Unread
+                $tag = @{ NativeAgent = $agent; Id = $session.id; Title = $session.title; Folder = $session.cwd; Archived = $archived }
+                New-SessionNode $session.title $tag $session.cwd $row.Key $row.Unread $archived
             }
-            if (!$searching) { New-SessionNode (Get-BridgeText '↻ Atualizar sessões') @{ NativeAgent = $Agent; Refresh = $true } }
+            if (!$searching) { New-SessionNode (Get-BridgeText '↻ Atualizar sessões') @{ NativeAgent = $agent; Refresh = $true; Archived = $archived } }
+            if (!$archived) { $nativeFolderNodes["archive:$agent"] }
         )
-        $nativeFolderSignatures[$Agent] = $signature
-        if ($state.NativeHistory -and $state.NativeHistory.NativeAgent -eq $Agent) {
+        $nativeFolderSignatures[$FolderKey] = $signature
+        if (!$archived -and $state.NativeHistory -and $state.NativeHistory.NativeAgent -eq $agent) {
             $current = $folder.Items | Where-Object { $_.Tag.Id -eq $state.NativeHistory.Id } | Select-Object -First 1
             if ($current) { $current.IsSelected = $true }
         }
     } finally { $state.SyncingTree = $guard }
 }
 
-function Start-NativeHistoryRead([string] $Agent, $Session = $null, [switch] $Quiet) {
-    $key = if ($Session) { 'history' } else { $Agent }
+function Start-NativeHistoryRead([string] $Agent, $Session = $null, [switch] $Quiet, [switch] $Archived) {
+    if ($state.SessionManagement) { return }
+    $key = if ($Session) { 'history' } elseif ($Archived) { "archive:$Agent" } else { $Agent }
     $previous = $nativeHistoryJobs[$key]
     if ($previous) {
         if (!$Session -or $Quiet) { return }
@@ -204,7 +208,7 @@ function Start-NativeHistoryRead([string] $Agent, $Session = $null, [switch] $Qu
     }
     if ($Session) { $state.NextNativeHistoryRead = [DateTime]::UtcNow.AddSeconds(6) }
     try {
-        $request = @{ action = 'native-list'; agent = $Agent; directory = $directory }
+        $request = @{ action = 'native-list'; agent = $Agent; directory = $directory; archived = [bool] $Archived }
         if ($Session) { $request.action = 'native-read'; $request.id = $Session.Id }
         $nativeHistoryJobs[$key] = Start-RoomCall $request
         $nativeHistoryJobs[$key].Session = $Session
@@ -218,9 +222,9 @@ function Start-NativeHistoryRead([string] $Agent, $Session = $null, [switch] $Qu
         if ($Session) {
             if (!$Quiet -or !$state.NativeHistoryPayload) { $NativeHistoryStatus.Text = $_.Exception.Message }
         }
-        else { $nativeFolderResults[$Agent] = @{ error = $_.Exception.Message } }
+        else { $nativeFolderResults[$key] = @{ error = $_.Exception.Message } }
     }
-    if (!$Session -and !$nativeHistoryJobs.ContainsKey($Agent)) { Show-NativeFolder $Agent }
+    if (!$Session -and !$nativeHistoryJobs.ContainsKey($key)) { Show-NativeFolder $key }
 }
 
 function Sync-OpenNativeHistory {
@@ -245,8 +249,21 @@ function Add-NativeSessionFolders {
         [void] $header.Children.Add($icon)
         [void] $header.Children.Add($label)
         $folder.Header = $header
-        [Windows.Automation.AutomationProperties]::SetName($folder, $nativeLabels[$agent])
+        [void] (Add-SessionHeaderPlus $folder $nativeLabels[$agent] $agent {
+            $_.Handled = $true
+            if ($state.NativeTurn -or $state.SessionManagement) { return }
+            $provider = [string] $this.Tag
+            $nativeFolderNodes[$provider].IsExpanded = $true
+            Show-NativeTerminal @{ NativeAgent = $provider; Folder = $state.Workspace; Title = (Get-BridgeText 'Nova sessão') } ''
+        })
         $nativeFolderNodes[$agent] = $folder
+        $archiveKey = "archive:$agent"
+        $archive = New-SessionNode (Get-BridgeText 'Arquivadas') $archiveKey
+        $nativeFolderNodes[$archiveKey] = $archive
+        Show-NativeFolder $archiveKey
+        $archive.Add_Expanded({
+            if ($_.Source -eq $this) { Start-NativeHistoryRead ($this.Tag.Split(':')[-1]) -Archived }
+        })
         [void] $SessionTree.Items.Add($folder)
         Show-NativeFolder $agent
         $folder.Add_Expanded({ if ($_.Source -eq $this) { Start-NativeHistoryRead ([string] $this.Tag) } })
@@ -254,8 +271,9 @@ function Add-NativeSessionFolders {
 }
 
 function Open-NativeSession($Tag) {
-    if ($state.NativeTurn) { return }
-    if ($Tag.Refresh) { Start-NativeHistoryRead $Tag.NativeAgent; return }
+    if ($state.NativeTurn -or $state.SessionManagement) { return }
+    if ($Tag.Refresh) { Start-NativeHistoryRead $Tag.NativeAgent -Archived:([bool] $Tag.Archived); return }
+    if ($Tag.Archived) { return }
     Close-BridgeAgent
     Close-NativeSession
     Stop-RoomSpeech
@@ -274,6 +292,67 @@ function Open-NativeSession($Tag) {
     $NativeHistoryPanel.Visibility = 'Visible'
     Start-NativeHistoryRead $Tag.NativeAgent $Tag
     Update-NativeComposer
+    Show-Status
+}
+
+function Start-NativeSessionManagement($Action) {
+    $session = $Action.Session
+    $lock = [IO.File]::Open((Join-Path $directory "native-$($session.Id).lock"), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $state.SessionManagement = Start-RoomCall @{
+            action = "native-$($Action.Operation)"; agent = $session.NativeAgent; id = $session.Id; directory = $directory
+        }
+        $state.SessionManagement.Lock = $lock
+        $state.SessionManagement.Action = $Action
+    } catch { $lock.Dispose(); throw }
+    $state.Notice = Get-BridgeText 'Atualizando sessão…'
+    Update-NativeComposer
+    Show-Status
+}
+
+function Receive-NativeSessionManagement {
+    $job = $state.SessionManagement
+    if (!$job -or !$job.Process.HasExited -or !$job.Output.IsCompleted) { return }
+    $action = $job.Action
+    $session = $action.Session
+    $agent = $session.NativeAgent
+    $state.SessionManagement = $null
+    $state.Notice = ''
+    $detail = ''
+    try {
+        $result = ConvertFrom-Json -InputObject $job.Output.Result
+        if ($result.error) { throw $result.error }
+        if ($result.session -ne $session.Id -or $result.operation -ne $action.Operation) {
+            throw (Get-BridgeText 'O harness não confirmou o comando na sessão original.')
+        }
+        if ($state.NativeHistory.Id -eq $session.Id -and $state.NativeHistory.NativeAgent -eq $agent) {
+            Close-NativeSession
+        }
+        if ($action.Operation -eq 'delete') {
+            $sidebar.pinned.Remove($action.Key)
+            $sidebar.seen.Remove($action.Key)
+            $nativeDrafts.Remove($session.Id)
+            Save-SessionSidebar
+        }
+        foreach ($key in $agent, "archive:$agent") {
+            $read = $nativeHistoryJobs[$key]
+            if ($read) {
+                if (!$read.Process.HasExited) { $read.Process.Kill() }
+                $read.Process.Dispose()
+                $nativeHistoryJobs.Remove($key)
+            }
+            if ($nativeFolderResults[$key].sessions) {
+                $nativeFolderResults[$key].sessions = @($nativeFolderResults[$key].sessions | Where-Object id -ne $session.Id)
+            }
+            Show-NativeFolder $key
+        }
+    } catch { $detail = $_.Exception.Message }
+    finally { $job.Process.Dispose(); $job.Lock.Dispose() }
+    Start-NativeHistoryRead $agent
+    if ($nativeFolderNodes["archive:$agent"].IsExpanded) { Start-NativeHistoryRead $agent -Archived }
+    Update-NativeComposer
+    Show-Status
+    if ($detail) { Show-SessionManagementError $detail }
 }
 
 function Close-NativeSession {
@@ -303,7 +382,7 @@ function Receive-NativeHistory {
         if ($state.NativeHistory -ne $job.Session -or $state.NativeTurn) { continue }
         $state.NextNativeHistoryRead = [DateTime]::UtcNow.AddSeconds(6)
         if ($result.error) {
-            if (!$job.Quiet -or !$state.NativeHistoryPayload) { $NativeHistoryStatus.Text = $result.error }
+            if (!$job.Quiet -or !$state.NativeHistoryPayload) { $NativeHistoryStatus.Text = Get-BridgeText $result.error }
             continue
         }
         $payload = $job.Output.Result
@@ -318,6 +397,7 @@ function Receive-NativeHistory {
             if ($entry.role -eq 'user') { $entry.label = Get-BridgeText 'Você' }
         }
         $NativeHistoryMessages.ItemsSource = [object[]] $entries
+        Show-Status
         $NativeHistoryStatus.Text = (Get-BridgeText 'Sessão original · Atualização automática · Enter para enviar')
         if (!$entries.Count) { $NativeHistoryStatus.Text = (Get-BridgeText 'Aguardando mensagens de texto · Atualização automática') }
         if ($state.NativeCommandNotice) { $NativeHistoryStatus.Text = $state.NativeCommandNotice }
@@ -326,9 +406,10 @@ function Receive-NativeHistory {
 }
 
 function Update-NativeComposer {
-    $NativeSend.IsEnabled = [bool] ($state.NativeHistory -and !$state.NativeTurn -and $NativeDraft.Text.Trim())
-    $NativeDraft.IsReadOnly = [bool] $state.NativeTurn
-    $RefreshNativeHistory.IsEnabled = $BackToRoom.IsEnabled = $NativeTerminal.IsEnabled = !$state.NativeTurn
+    $busy = $state.NativeTurn -or $state.SessionManagement
+    $NativeSend.IsEnabled = [bool] ($state.NativeHistory -and !$busy -and $NativeDraft.Text.Trim())
+    $NativeDraft.IsReadOnly = $busy
+    $RefreshNativeHistory.IsEnabled = $BackToRoom.IsEnabled = $NativeTerminal.IsEnabled = !$busy
 }
 
 function Start-NativeTurn {
@@ -343,6 +424,10 @@ function Start-NativeTurn {
     $request.agent = $session.NativeAgent
     $request.id = $session.Id
     $request.directory = $directory
+    if ($request.action -eq 'native-send' -and @($NativeHistoryMessages.ItemsSource).Count -gt 12) {
+        $request.historyForLookup = @($NativeHistoryMessages.ItemsSource | Where-Object { $_.role -in 'user','agent' } |
+            Select-Object @{ Name = 'role'; Expression = { if ($_.role -eq 'user') { 'user' } else { 'assistant' } } }, label, content)
+    }
     $lock = $null
     try {
         $lockPath = Join-Path $directory "native-$($session.Id).lock"

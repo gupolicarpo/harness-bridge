@@ -9,6 +9,8 @@ $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'H
 $demoRoot = Join-Path (Split-Path $directory) 'demo'
 [IO.Directory]::CreateDirectory($directory) | Out-Null
 [IO.Directory]::CreateDirectory($demoRoot) | Out-Null
+. (Join-Path $PSScriptRoot 'Bridge Log.ps1')
+Write-BridgeEvent 'app.start' 'started'
 $projectPreference = Join-Path $directory 'projeto-selecionado.txt'
 $reloadFile = if ($ReloadId -match '^[a-f0-9]{32}$') { Join-Path $directory "reload-$ReloadId.json" }
 $reloadData = if ($reloadFile -and [IO.File]::Exists($reloadFile)) {
@@ -130,6 +132,60 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
       <Setter Property="Background" Value="#1D1F26"/><Setter Property="Foreground" Value="#E1E2EA"/>
       <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,6"/>
       <Setter Property="BorderBrush" Value="#424752"/><Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="SettingsNavigationButton" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#DDE4F1"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="MinHeight" Value="42"/>
+      <Setter Property="MinWidth" Value="116"/>
+      <Setter Property="Padding" Value="13,8"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="RadioButton">
+          <Border x:Name="PageSurface" Background="#1D222C" BorderBrush="#48546A" BorderThickness="1"
+                  CornerRadius="9" Padding="{TemplateBinding Padding}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Border x:Name="PageIndicator" Width="18" Height="18" CornerRadius="9" BorderBrush="#8491A9"
+                      BorderThickness="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                <Path x:Name="PageCheck" Data="M0,4 L3,7 L9,0" Stroke="#10223E" StrokeThickness="1.8"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="PageSurface" Property="Background" Value="#2A3343"/>
+              <Setter TargetName="PageSurface" Property="BorderBrush" Value="#8799B7"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="#F6F8FF"/>
+              <Setter TargetName="PageSurface" Property="Background" Value="#253B5B"/>
+              <Setter TargetName="PageSurface" Property="BorderBrush" Value="#A7C2FF"/>
+              <Setter TargetName="PageIndicator" Property="Background" Value="#A7C2FF"/>
+              <Setter TargetName="PageIndicator" Property="BorderBrush" Value="#A7C2FF"/>
+              <Setter TargetName="PageCheck" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="PageSurface" Property="BorderBrush" Value="#FFFFFF"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="PageSurface" Property="Opacity" Value=".65"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SettingsActionButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+      <Setter Property="Background" Value="#253247"/>
+      <Setter Property="BorderBrush" Value="#687D9E"/>
+      <Setter Property="Foreground" Value="#F0F5FF"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="Padding" Value="12,6"/>
     </Style>
     <Style x:Key="SkillSwitch" TargetType="CheckBox">
       <Setter Property="Foreground" Value="#E1E2EA"/>
@@ -269,12 +325,8 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               <Ellipse Width="10" Height="10" Fill="#AEC6FF" VerticalAlignment="Center" Margin="0,0,8,0"/>
               <TextBlock Text="Harness Bridge" FontFamily="{DynamicResource HeadingFont}" FontSize="16"/>
             </StackPanel>
-            <UniformGrid Columns="2" Margin="0,7,0,0">
-              <Button x:Name="NewSession" Content="+ Sessão" Style="{StaticResource SecondaryButton}" Padding="8,6" Margin="0,0,4,0"
-                      ToolTip="Cria uma sessão nova, com histórico próprio."/>
-              <Button x:Name="NewSubSession" Content="+ Subsessão" Style="{StaticResource SecondaryButton}" Padding="2,6" Margin="4,0,0,0"
-                      ToolTip="Cria uma subsessão dentro da sessão selecionada."/>
-            </UniformGrid>
+            <Button x:Name="NewSubSession" Content="+ Subsessão" Style="{StaticResource SecondaryButton}" Padding="8,6"
+                    Margin="0,7,0,0" ToolTip="Cria uma subsessão dentro da sala do Bridge selecionada."/>
             <DockPanel Margin="6,18,0,5">
               <Button x:Name="ChooseRoomFolder" DockPanel.Dock="Right" Content="Abrir pasta" Style="{StaticResource SecondaryButton}"
                       Padding="4,2" BorderThickness="0" Background="Transparent" Foreground="#AEC6FF"
@@ -428,6 +480,8 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                   <ComboBox x:Name="DeepSeekEffort" Grid.Column="2" Width="96" VerticalAlignment="Center" Margin="5,0,0,0" SelectedValuePath="Tag"
                         Background="Transparent" BorderThickness="0" AutomationProperties.Name="Nível de esforço do DeepSeek"/>
                 </Grid>
+              <Button x:Name="InviteRoomParticipants" Content="Convidar participantes" Style="{StaticResource SecondaryButton}"
+                      HorizontalAlignment="Left" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
         </Popup>
@@ -488,9 +542,15 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                     <TextBox x:Name="MessageText" Text="{Binding Content, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True" BorderThickness="0"
                              Padding="0" Background="Transparent" Foreground="#E1E2EA" Margin="0,8,0,0" FontSize="14"/>
                     <TextBlock x:Name="MessageFiles" Text="{Binding Files}" TextWrapping="Wrap" Foreground="#B4CBF8" FontSize="12" Margin="0,7,0,0"/>
+                    <StackPanel Orientation="Horizontal">
                     <Button x:Name="SecondOpinion" Content="Pedir segunda opinião" Style="{StaticResource SecondaryButton}"
                             HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,3" Visibility="Collapsed"
                             IsEnabled="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                    <Button x:Name="OpenDelegatedRoom" Content="Abrir conversa filha" Style="{StaticResource SecondaryButton}"
+                            HorizontalAlignment="Left" Margin="6,6,0,0" Padding="8,3" Visibility="Collapsed"/>
+                    <Button x:Name="TurnChanges" Content="Alterações desta resposta" Style="{StaticResource SecondaryButton}"
+                            HorizontalAlignment="Left" Margin="6,6,0,0" Padding="8,3" Visibility="Collapsed"/>
+                    </StackPanel>
                   </StackPanel>
                 </Border>
               </Grid>
@@ -505,6 +565,8 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Content}" Value=""><Setter TargetName="MessageText" Property="Visibility" Value="Collapsed"/></DataTrigger>
                 <DataTrigger Binding="{Binding Files}" Value=""><Setter TargetName="MessageFiles" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasChild}" Value="True"><Setter TargetName="OpenDelegatedRoom" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasTurnChanges}" Value="True"><Setter TargetName="TurnChanges" Property="Visibility" Value="Visible"/></DataTrigger>
                 <DataTrigger Binding="{Binding CanReview}" Value="True"><Setter TargetName="SecondOpinion" Property="Visibility" Value="Visible"/></DataTrigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -531,6 +593,9 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
     </Grid>
     <Border Grid.Row="1" Padding="24,8,24,16">
       <StackPanel MaxWidth="768">
+        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="RoomApprovalCards"/></ScrollViewer>
+        <Button x:Name="StopDelegation" Content="Parar delegação" Style="{StaticResource SecondaryButton}"
+                Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,0,0,8"/>
         <UniformGrid x:Name="AgentActivity" Rows="1" Visibility="Collapsed" Margin="0,0,0,8">
           <Border x:Name="ClaudeActivity" Background="#1E1B28" BorderBrush="#332B43" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,4,0">
             <StackPanel>
@@ -696,6 +761,9 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </DockPanel>
               <TextBlock x:Name="NativeHistoryLocation" Foreground="#C3C6D4" TextTrimming="CharacterEllipsis"
                          ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              <Button x:Name="InviteNativeParticipants" Content="Convidar participantes" Style="{StaticResource SecondaryButton}"
+                      HorizontalAlignment="Left" Margin="0,8,0,0"/>
+              <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="NativeApprovalCards"/></ScrollViewer>
               <TextBlock x:Name="NativeHistoryStatus" Foreground="#9DA1B0" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
             </StackPanel>
             <Border DockPanel.Dock="Bottom" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1"
@@ -782,14 +850,23 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </DockPanel>
             </Border>
             <ListBox x:Name="AgentConversationMessages" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+                     VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling">
+              <ListBox.Template>
+                <ControlTemplate TargetType="ListBox">
+                  <ScrollViewer x:Name="AgentMessagesScroll" Focusable="False" CanContentScroll="True"
+                                Background="{TemplateBinding Background}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ListBox.Template>
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <Border Background="#1D1F26" CornerRadius="10" Padding="12,9" Margin="0,0,4,8" MaxWidth="768">
+                  <Border x:Name="AgentMessageCard" Background="#1D1F26" CornerRadius="10" Padding="12,9" Margin="0,0,4,8">
                     <StackPanel>
                       <TextBlock Text="{Binding label}" Foreground="#ACC6FF" FontWeight="SemiBold" FontSize="12"/>
                       <TextBox Text="{Binding content, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True" BorderThickness="0"
-                               Background="Transparent" Foreground="#E1E2EA" Padding="0" Margin="0,6,0,0"/>
+                               Background="Transparent" Foreground="#E1E2EA" Padding="0" Margin="0,6,0,0"
+                               VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
                     </StackPanel>
                   </Border>
                 </DataTemplate>
@@ -848,26 +925,93 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="ExtensionSettings" Margin="24,18,24,16" MaxWidth="900">
               <DockPanel Margin="0,0,0,14">
-                <Button x:Name="BackFromSettings" DockPanel.Dock="Right" Content="Voltar" Style="{StaticResource SecondaryButton}"/>
+                <Button x:Name="BackFromSettings" DockPanel.Dock="Right" Content="Voltar" Style="{StaticResource SettingsActionButton}"/>
                 <TextBlock Text="Configurações" FontSize="20" FontWeight="SemiBold"/>
               </DockPanel>
-              <WrapPanel Margin="0,0,0,12">
-                <RadioButton x:Name="ShowSkillSettings" GroupName="BridgeSettingsPage" Content="Skills" IsChecked="True" Margin="0,0,16,0"/>
-                <RadioButton x:Name="ShowMcpSettings" GroupName="BridgeSettingsPage" Content="MCPs"/>
+              <WrapPanel Margin="0,0,0,10">
+                <RadioButton x:Name="ShowCredentialSettings" GroupName="BridgeSettingsPage" Content="Credenciais"
+                             Style="{StaticResource SettingsNavigationButton}" IsChecked="True"/>
+                <RadioButton x:Name="ShowSkillSettings" GroupName="BridgeSettingsPage" Content="Skills"
+                             Style="{StaticResource SettingsNavigationButton}"/>
+                <RadioButton x:Name="ShowMcpSettings" GroupName="BridgeSettingsPage" Content="MCPs"
+                             Style="{StaticResource SettingsNavigationButton}"/>
+                <RadioButton x:Name="ShowCronSettings" GroupName="BridgeSettingsPage" Style="{StaticResource SettingsNavigationButton}"
+                             AutomationProperties.Name="Cron Jobs">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#A7C2FF" Margin="0,0,8,0"/>
+                    <TextBlock Text="Cron Jobs" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </RadioButton>
               </WrapPanel>
+              <Border x:Name="CredentialSettingsSection" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="PatreonSettings" DockPanel.Dock="Right" Content="Opções do Patreon" Style="{StaticResource SettingsActionButton}" Margin="8,0,0,0"/>
+                    <StackPanel>
+                      <TextBlock Text="Patreon" FontSize="16" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="PatreonCredentialStatus" Foreground="#C3CCDD" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBlock Text="Token de acesso do criador" Margin="0,0,0,5"/>
+                  <DockPanel Margin="0,0,0,10">
+                    <Button x:Name="SavePatreonToken" DockPanel.Dock="Right" Content="Salvar e verificar" Style="{StaticResource SettingsActionButton}" Margin="8,0,0,0"/>
+                    <PasswordBox x:Name="PatreonTokenInput" AutomationProperties.Name="Token de acesso do criador"
+                                 Background="#13151B" Foreground="#E1E2EA" BorderBrush="#4C5361" Padding="8,5" VerticalContentAlignment="Center"/>
+                  </DockPanel>
+                  <DockPanel Margin="0,8,0,8">
+                    <Button x:Name="ComposioCredentials" DockPanel.Dock="Right" Content="Configurar Composio" Style="{StaticResource SettingsActionButton}" Margin="8,0,0,0"/>
+                    <TextBlock Text="Composio" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <DockPanel Margin="0,8,0,0">
+                    <Button x:Name="MailCredentials" DockPanel.Dock="Right" Content="Configurar OAuth" Style="{StaticResource SettingsActionButton}" Margin="8,0,0,0"/>
+                    <TextBlock Text="Gmail e Outlook" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock x:Name="MailCredentialStatus" Foreground="#C3CCDD" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
               <Border x:Name="McpSettingsSection" Visibility="Collapsed" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel Margin="0,0,0,6">
-                    <Button x:Name="ImportMcp" DockPanel.Dock="Right" Content="Importar MCP" Style="{StaticResource SecondaryButton}"/>
-                    <TextBlock Text="MCPs" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button x:Name="RefreshNativeMcps" DockPanel.Dock="Right" Content="Atualizar lista" Style="{StaticResource SettingsActionButton}"/>
+                    <TextBlock Text="MCPs nativos" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <TextBlock x:Name="EmptyMcpSettings" Text="Nenhum MCP importado." Foreground="#A5A9B6"/>
+                  <Expander x:Name="ConnectNativeMcpPanel" Header="Conectar MCP" Margin="0,6,0,8" Foreground="#ECECF1">
+                    <StackPanel Margin="0,8,0,0">
+                      <WrapPanel>
+                        <StackPanel Margin="0,0,8,6">
+                          <TextBlock Text="Destino"/>
+                          <ComboBox x:Name="NativeMcpProvider" Width="170" SelectedIndex="0" SelectedValuePath="Tag">
+                            <ComboBoxItem Content="Compartilhar no Bridge" Tag="bridge"/>
+                            <ComboBoxItem Content="Claude Code" Tag="claude"/>
+                            <ComboBoxItem Content="Qwen Code" Tag="qwen"/>
+                          </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                          <TextBlock Text="Nome do MCP"/>
+                          <TextBox x:Name="NativeMcpName" Width="160" Padding="6" MaxLength="48" AutomationProperties.Name="Nome do MCP"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                          <TextBlock Text="Endereço do servidor"/>
+                          <TextBox x:Name="NativeMcpUrl" Width="280" Padding="6" MaxLength="2000" AutomationProperties.Name="Endereço do servidor"/>
+                        </StackPanel>
+                      </WrapPanel>
+                      <Button x:Name="ConnectNativeMcp" Content="Adicionar MCP" HorizontalAlignment="Left" Style="{StaticResource SettingsActionButton}" Margin="0,2,0,6"/>
+                      <TextBlock Text="Compartilhe entre sessões compatíveis ou cadastre no harness escolhido. Conexões nativas existentes têm prioridade." Foreground="#A5A9B6" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Expander>
+                  <TextBlock x:Name="NativeMcpStatus" Foreground="#A5A9B6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                  <StackPanel x:Name="NativeMcpRows" Margin="0,0,0,14"/>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button x:Name="ImportMcp" DockPanel.Dock="Right" Content="Importar MCP" Style="{StaticResource SettingsActionButton}"/>
+                    <TextBlock Text="MCPs compartilhados no Bridge" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock x:Name="EmptyMcpSettings" Text="Nenhum MCP compartilhado." Foreground="#A5A9B6"/>
                   <StackPanel x:Name="McpSettingsRows"/>
                 </StackPanel>
               </Border>
-              <StackPanel x:Name="SkillSettingsSection">
+              <StackPanel x:Name="SkillSettingsSection" Visibility="Collapsed">
                 <DockPanel Margin="0,0,0,10">
-                  <Button x:Name="RefreshSkills" DockPanel.Dock="Right" Content="Atualizar lista" Style="{StaticResource SecondaryButton}"/>
+                  <Button x:Name="RefreshSkills" DockPanel.Dock="Right" Content="Atualizar lista" Style="{StaticResource SettingsActionButton}"/>
                   <TextBlock Text="Skills instaladas" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock x:Name="NativeSkillStatus" Foreground="#A5A9B6" TextWrapping="Wrap" Margin="0,0,0,8"/>
@@ -875,11 +1019,87 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                 <TextBlock x:Name="BridgeSkillsHeading" Text="Skills do Bridge" FontWeight="SemiBold" Margin="0,12,0,8" Visibility="Collapsed"/>
                 <StackPanel x:Name="SkillSettingsRows"/>
               </StackPanel>
-              <WrapPanel x:Name="ExtensionActions" Visibility="Collapsed" Margin="0,12,0,0">
-                <Button x:Name="SaveExtensions" Content="Aplicar" Style="{StaticResource SecondaryButton}" Margin="0,0,8,4"/>
-                <Button x:Name="ResetExtensions" Content="Descartar alterações" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4"/>
-              </WrapPanel>
-              <TextBlock x:Name="ExtensionStatus" Foreground="#D4BCD9" TextWrapping="Wrap" Margin="0,8,0,0"/>
+              <StackPanel x:Name="CronSettingsSection" Visibility="Collapsed">
+                <DockPanel Margin="0,0,0,10">
+                  <Button x:Name="CronNew" Content="+ Novo job" DockPanel.Dock="Right" Style="{StaticResource SettingsActionButton}"/>
+                  <TextBlock Text="Cron Jobs" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Border Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="8" Padding="8">
+                  <StackPanel>
+                    <Grid Margin="6,4,6,6" TextBlock.FontWeight="SemiBold">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width=".88*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width=".77*"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Job"/><TextBlock Grid.Column="1" Text="Origem"/><TextBlock Grid.Column="2" Text="Função"/>
+                      <TextBlock Grid.Column="3" Text="Horários"/><TextBlock Grid.Column="4" Text="Modelo"/><TextBlock Grid.Column="5" Text="Status"/>
+                    </Grid>
+                    <TextBlock x:Name="CronEmpty" Text="Nenhum cron job configurado." Foreground="#A5A9B6" Margin="6,8"/>
+                    <ListBox x:Name="CronRows" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <Grid Margin="4,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width=".88*"/><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width=".77*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding name}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding origin}" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="2" Text="{Binding prompt}" TextWrapping="Wrap" MaxHeight="54" ToolTip="{Binding prompt}" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="3" Text="{Binding recurrence}" TextWrapping="Wrap" ToolTip="{Binding scheduleSource}" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="4" Text="{Binding modelLabel}" TextWrapping="Wrap" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="5" Text="{Binding status}" TextWrapping="Wrap"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+                </Border>
+                <WrapPanel Margin="0,8,0,0">
+                  <Button x:Name="CronEdit" Content="Editar" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,4"/>
+                  <Button x:Name="CronRun" Content="Executar agora" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,4"/>
+                  <Button x:Name="CronPause" Content="Pausar tarefa" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,4"/>
+                  <Button x:Name="CronHistory" Content="Abrir execuções" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,4"/>
+                </WrapPanel>
+                <TextBlock x:Name="CronNativeNotice" Visibility="Collapsed" Foreground="#A5A9B6" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Text="Horários, pausa e execuções dos jobs sincronizados são gerenciados no harness de origem."/>
+                <Border x:Name="CronEditor" Visibility="Collapsed" Background="#1D1F26" BorderBrush="#424752" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,8,0,0">
+                  <StackPanel>
+                    <TextBlock Text="Nome do job" Margin="0,0,0,4"/>
+                    <TextBox x:Name="CronName" MaxLength="70" Padding="6" AutomationProperties.Name="Nome do job"/>
+                    <TextBlock Text="Função do job" Margin="0,8,0,4"/>
+                    <TextBox x:Name="CronPrompt" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="132" MaxLength="2000"
+                             Padding="6" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Função do job"/>
+                    <WrapPanel Margin="0,8,0,0">
+                      <StackPanel Margin="0,0,8,4"><TextBlock Text="Harness"/><ComboBox x:Name="CronHarness" Width="140" SelectedValuePath="Tag" AutomationProperties.Name="Harness"/></StackPanel>
+                      <StackPanel Margin="0,0,8,4"><TextBlock Text="Modelo"/><ComboBox x:Name="CronModel" Width="220" SelectedValuePath="Tag" AutomationProperties.Name="Modelo"/></StackPanel>
+                      <StackPanel Margin="0,0,0,4"><TextBlock Text="Nível de esforço"/><ComboBox x:Name="CronEffort" Width="120" SelectedValuePath="Tag" AutomationProperties.Name="Nível de esforço"/></StackPanel>
+                    </WrapPanel>
+                    <WrapPanel Margin="0,8,0,0">
+                      <StackPanel Margin="0,0,8,4"><TextBlock Text="Horários locais, por exemplo 09:00, 18:00"/><TextBox x:Name="CronTimes" Width="245" Padding="6" AutomationProperties.Name="Horários"/></StackPanel>
+                      <StackPanel><TextBlock Text="Repetir"/><ComboBox x:Name="CronDay" Width="150" SelectedValuePath="Tag" AutomationProperties.Name="Repetir"/></StackPanel>
+                    </WrapPanel>
+                    <WrapPanel Margin="0,10,0,0">
+                      <Button x:Name="CronSave" Content="Salvar job" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,0"/>
+                      <Button x:Name="CronCancel" Content="Cancelar" Style="{StaticResource SettingsActionButton}"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="CronStatus" Foreground="#D4BCD9" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <StackPanel>
+                <StackPanel.Style>
+                  <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsChecked, ElementName=ShowCredentialSettings}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding IsChecked, ElementName=ShowCronSettings}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </StackPanel.Style>
+                <WrapPanel x:Name="ExtensionActions" Visibility="Collapsed" Margin="0,12,0,0">
+                  <Button x:Name="SaveExtensions" Content="Aplicar" Style="{StaticResource SettingsActionButton}" Margin="0,0,8,4"/>
+                  <Button x:Name="ResetExtensions" Content="Descartar alterações" Style="{StaticResource SettingsActionButton}" Margin="0,0,0,4"/>
+                </WrapPanel>
+                <TextBlock x:Name="ExtensionStatus" Foreground="#D4BCD9" TextWrapping="Wrap" Margin="0,8,0,0"/>
+              </StackPanel>
             </StackPanel>
           </ScrollViewer>
         </TabItem>
@@ -908,10 +1128,21 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                   <TextBlock Text="CONFIGURAÇÕES DA SALA" Foreground="#C3C6D4" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
                   <CheckBox x:Name="ProjectMode" Content="Trabalhar na pasta" Foreground="#C3C6D4" Style="{StaticResource RoomSwitch}" HorizontalContentAlignment="Right"
                             Height="32" ToolTip="Abre a pasta selecionada para os agentes com as permissões escolhidas ao lado."/>
+                  <CheckBox x:Name="IsolatedWorktrees" Content="Cópia Git por agente" Foreground="#C3C6D4" Style="{StaticResource RoomSwitch}" HorizontalContentAlignment="Right"
+                            Height="32" ToolTip="Cada agente recebe uma cópia do mesmo commit. Alterações locais ficam na pasta original."/>
                   <CheckBox x:Name="ReadReplies" Content="Ler respostas" Foreground="#C3C6D4" Style="{StaticResource RoomSwitch}" HorizontalContentAlignment="Right"
                               Height="32" ToolTip="Lê em voz alta as próximas respostas com as vozes locais do Windows."/>
-                  <CheckBox x:Name="FollowUp" Content="Incluir réplicas" Foreground="#C3C6D4" Style="{StaticResource RoomSwitch}" HorizontalContentAlignment="Right"
-                              Height="32" ToolTip="Só para este envio. Cada agente recebe mais uma chamada para comentar as respostas dos colegas."/>
+                  <StackPanel Orientation="Horizontal" Height="32">
+                    <TextBlock Text="Rodadas de réplica" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="ReplyRounds" Width="62" SelectedIndex="0" SelectedValuePath="Tag" VerticalAlignment="Center"
+                              AutomationProperties.Name="Rodadas de réplica">
+                      <ComboBoxItem Tag="0" Content="0"/><ComboBoxItem Tag="1" Content="1"/><ComboBoxItem Tag="2" Content="2"/>
+                      <ComboBoxItem Tag="3" Content="3"/><ComboBoxItem Tag="4" Content="4"/><ComboBoxItem Tag="5" Content="5"/>
+                    </ComboBox>
+                  </StackPanel>
+                  <CheckBox x:Name="DelegationEnabled" Content="Permitir delegação" Foreground="#C3C6D4" Style="{StaticResource RoomSwitch}"
+                            HorizontalContentAlignment="Right" Height="32"
+                            ToolTip="Selecione um participante principal. Configure os modelos dos delegados no menu Participantes."/>
                                     <StackPanel Orientation="Horizontal" Height="32">
                     <TextBlock Text="Permissões" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <ComboBox x:Name="PermissionProfile" Width="140" VerticalAlignment="Center" SelectedIndex="0" SelectedValuePath="Tag"
@@ -928,7 +1159,7 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
                             Height="32" ToolTip="Usa a configuração do Claude Code e do Codex. Os dois podem pedir autorização para trabalhar na pasta."/>
                 </StackPanel>
               </Border>
-              <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
+              <Border x:Name="ContextAttachments" BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
                 <StackPanel>
                   <TextBlock Text="ANEXOS DA CONVERSA" Foreground="#C3C6D4" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,7"/>
                   <ItemsControl x:Name="ContextFiles">
@@ -943,8 +1174,10 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
               </Border>
               <Border BorderBrush="#424752" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,14,0,0">
                 <StackPanel>
+                  <TextBlock x:Name="ContinuationSource" Foreground="#C3C6D4" TextWrapping="Wrap" Visibility="Collapsed" Margin="4,0,4,8"/>
                   <Button x:Name="ViewChanges" Content="Ver alterações" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"/>
                   <Button x:Name="ConnectionDiagnostics" Content="Diagnóstico de conexão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                  <Button x:Name="OpenBridgeLog" Content="Abrir log local" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
                   <Button x:Name="CompactSession" Content="Compactar sessão" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0"
                           ToolTip="Compacta o contexto dos participantes selecionados. Disponível para Claude Code, Codex e Gemini."/>
                 </StackPanel>
@@ -958,17 +1191,22 @@ $workspaceRoot = if ($TestWorkspace) { (Resolve-Path -LiteralPath $TestWorkspace
 '@
 Convert-BridgeMarkup $markup
 $window = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($markup))
+$window.Dispatcher.Add_UnhandledException({
+    param($dispatcher, $eventArgs)
+    Write-BridgeEvent 'app.dispatcher' 'unhandled-error' -Failure $eventArgs.Exception
+})
 $fontBase = [uri] ((Join-Path $PSScriptRoot 'Fonts') + '\')
 $window.FontFamily = [Windows.Media.FontFamily]::new($fontBase, './#Radio Canada Big')
 $window.Resources['HeadingFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Red Hat Text')
 $window.Resources['MonoFont'] = [Windows.Media.FontFamily]::new($fontBase, './#Spline Sans Mono')
 foreach ($name in 'Claude','Codex','Gemini','GeminiFamily','GeminiEffort','GeminiActive','Qwen','QwenActive','DeepSeek','DeepSeekActive','DeepSeekEffort','Empty','Timeline','Messages','Draft','DraftHint','Send','StatusLine','CompactProgress','RoomTokenUsage','Sections','RoomTab','WorkspaceTab',
-    'ChooseRoomFolder','OpenSettings','ReloadApp','LanguagePicker','RoomFolderPath','ProjectMode','NativeTools','PermissionProfile','FollowUp','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','ConversationPicker','NewConversation',
-    'SessionSidebar','SessionTree','SessionSearch','NewSession','NewSubSession','RoomShell','ChatColumn','ParticipantsPopup','ParticipantsMenu','SendOptionsNotice','RoomSettings','NewProject','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextFiles','ContextEmpty',
-    'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','CompactSession','RoomCommandPopup','RoomCommandList','AgentFolder',
+    'ChooseRoomFolder','OpenSettings','ReloadApp','LanguagePicker','RoomFolderPath','ProjectMode','IsolatedWorktrees','NativeTools','PermissionProfile','ReplyRounds','DelegationEnabled','ClaudeEffort','CodexEffort','ClaudeActive','CodexActive','ComposerFrame','AgentActivity','StopDelegation','ConversationPicker','NewConversation','RoomApprovalCards','NativeApprovalCards',
+    'SessionSidebar','SessionTree','SessionSearch','NewSubSession','RoomShell','ChatColumn','ParticipantsPopup','ParticipantsMenu','SendOptionsNotice','RoomSettings','NewProject','ContextSidebar','ViewChanges','CloseContext','ContextParticipants','ContextAttachments','ContextFiles','ContextEmpty',
+    'ProjectReviewCard','ReviewCardButton','ReviewCardTitle','ReviewCardFiles','ConnectionDiagnostics','OpenBridgeLog','CompactSession','RoomCommandPopup','RoomCommandList','AgentFolder',
     'RoomBody','NativeHistoryPanel','NativeHistoryTitle','NativeHistoryLocation','NativeHistoryStatus','NativeHistoryMessages','BackToRoom','RefreshNativeHistory','NativeSend','NativeDraft','NativeTerminal','NativeCommandPopup','NativeCommandList',
-    'AgentModelControls','AgentHarness','AgentModel','AgentEffort','AgentModelHint',
-    'SettingsTab','ExtensionSettings','BackFromSettings','ShowSkillSettings','ShowMcpSettings','McpSettingsSection','SkillSettingsSection','McpSettingsRows','SkillSettingsRows','EmptyMcpSettings','ImportMcp','ExtensionActions','SaveExtensions','ResetExtensions','ExtensionStatus','NativeSkillRows','NativeSkillStatus','RefreshSkills','BridgeSkillsHeading',
+    'AgentModelControls','AgentHarness','AgentModel','AgentEffort','AgentModelHint','InviteRoomParticipants','InviteNativeParticipants','ContinuationSource',
+    'SettingsTab','ExtensionSettings','BackFromSettings','ShowSkillSettings','ShowMcpSettings','ShowCredentialSettings','CredentialSettingsSection','PatreonSettings','PatreonCredentialStatus','PatreonTokenInput','SavePatreonToken','ComposioCredentials','MailCredentials','MailCredentialStatus','McpSettingsSection','SkillSettingsSection','McpSettingsRows','SkillSettingsRows','EmptyMcpSettings','ImportMcp','ExtensionActions','SaveExtensions','ResetExtensions','ExtensionStatus','NativeSkillRows','NativeSkillStatus','RefreshSkills','NativeMcpRows','NativeMcpStatus','RefreshNativeMcps','ConnectNativeMcpPanel','ConnectNativeMcp','NativeMcpProvider','NativeMcpName','NativeMcpUrl','BridgeSkillsHeading',
+    'ShowCronSettings','CronSettingsSection','CronNew','CronRows','CronEmpty','CronNativeNotice','CronEdit','CronRun','CronPause','CronHistory','CronEditor','CronName','CronPrompt','CronHarness','CronModel','CronEffort','CronTimes','CronDay','CronSave','CronCancel','CronStatus',
     'WorkflowsTab','WorkflowFolder','WorkflowToggle','WorkflowDisabledHint','WorkflowConfiguration','WorkflowPickers','WorkflowDraft','WorkflowContextPanel','WorkflowContext','RunWorkflow','WorkflowRuns','WorkflowPlan','WorkflowPlanRows','AddWorkflowTask','SaveWorkflowPlan','ApproveWorkflowPlan','WorkflowHistory','WorkflowStatus','RoomToWorkflow',
     'AgentConversation','AgentConversationTitle','AgentConversationStatus','AgentConversationProgress','AgentConversationSend','AgentConversationDraft','AgentConversationMessages','BackFromAgent',
     'ClaudeActivity','ClaudeActivityText','ClaudeElapsed','CodexActivity','CodexActivityText','CodexElapsed',
@@ -995,7 +1233,7 @@ $roomView = $RoomTab.Content
 $state = @{ History = @(); Round = $null; Notice = ''; Revision = $null; Workspace = $workspaceRoot
     HistoryPath = $null; Drafts = @{}; Catalog = $null; Models = @{}; Reload = $null; RestoreEfforts = $null
     CatalogLoaded = $false; ConversationId = $null; ConversationBase = $null; LegacyModels = $null
-    Attachments = @(); AttachmentJob = $null; DiagnosticJob = $null; CompactJob = $null; LastDispatch = $null; ApprovalOpen = $false
+    Attachments = @(); AttachmentJob = $null; DiagnosticJob = $null; CompactJob = $null; LastDispatch = $null
     Recording = $null; Speech = $null; SpeechVoices = @{} }
 . (Join-Path $PSScriptRoot 'Room Commands.ps1')
 $agentDrafts = @{}
@@ -1035,7 +1273,7 @@ function Load-History {
 }
 
 function Refresh-Room {
-    $colors = @{ user = '#E1E2EA'; 'mail-query' = '#E1E2EA'; mail = '#A6DDBA'; 'web-query' = '#E1E2EA'; 'web-result' = '#9DDCEF'; 'review-request' = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF'; gemini = '#A6DDBA'; qwen = '#F0C48C'; deepseek = '#9DDCEF' }
+    $colors = @{ delegation = '#ACC6FF'; user = '#E1E2EA'; 'mail-query' = '#E1E2EA'; mail = '#A6DDBA'; 'web-query' = '#E1E2EA'; 'web-result' = '#9DDCEF'; 'review-request' = '#E1E2EA'; claude = '#E8B4F1'; codex = '#ACC6FF'; gemini = '#A6DDBA'; qwen = '#F0C48C'; deepseek = '#9DDCEF' }
     $rows = foreach ($message in $state.History) {
         [pscustomobject] @{
             Label = if ($message.role -in 'user','mail-query','web-query') { Get-BridgeText 'Você' }
@@ -1046,6 +1284,8 @@ function Refresh-Room {
             Color = $colors[$message.role]
             Role = $message.role
             Message = $message
+            HasTurnChanges = [bool] $message.turnChanges
+            HasChild = [bool] $message.childRoom
             CanReview = $message.role -in 'claude','codex','gemini','qwen','deepseek' -and [bool] $message.content
         }
     }
@@ -1059,10 +1299,12 @@ function Refresh-Room {
     $Timeline.ScrollToEnd()
 }
 
-function Add-Message($Role, $Label, $Content, $Attachments = @()) {
+function Add-Message($Role, $Label, $Content, $Attachments = @(), $TurnChanges, [string] $ChildRoom) {
     $historyPath = $state.HistoryPath
     $message = [pscustomobject] @{ role = $Role; label = $Label; content = $Content; time = [DateTimeOffset]::UtcNow.ToString('o') }
     if ($Attachments.Count) { $message | Add-Member -NotePropertyName attachments -NotePropertyValue @($Attachments) }
+    if ($ChildRoom) { $message | Add-Member -NotePropertyName childRoom -NotePropertyValue $ChildRoom }
+    if ($TurnChanges) { $message | Add-Member -NotePropertyName turnChanges -NotePropertyValue $TurnChanges }
     $next = @($state.History) + @($message)
     $json = ConvertTo-Json -InputObject $next -Depth 6
     $tempPath = $historyPath + '.tmp'
@@ -1080,6 +1322,8 @@ function Add-Message($Role, $Label, $Content, $Attachments = @()) {
 
 function Update-AgentActivity {
     $round = $state.Round
+    $StopDelegation.Visibility = if ($round -and $round.Delegation -and $round.Pending.Count) { 'Visible' } else { 'Collapsed' }
+    $StopDelegation.IsEnabled = !$round -or !$round.Cancelled
     $AgentActivity.Visibility = if ($round -and $round.Pending.Count) { 'Visible' } else { 'Collapsed' }
     foreach ($agent in $activityViews.Keys) {
         $view = $activityViews[$agent]
@@ -1110,7 +1354,7 @@ function Update-SpecialistActivity {
     $active = $agent -and (
         $state.WebJob.Agent -eq $agent -or
         ($agent -eq 'email' -and ($state.MailJob.FromAgent -or $state.MailJob.Mode -eq 'connect')) -or
-        ($agent -eq 'discord-review' -and $jobAgents.Discord.Action -eq 'review') -or
+        ($agent -eq 'discord-review' -and ($jobAgents.Discord.Action -eq 'review' -or ($patreon.Job -and !$patreon.Job.Quiet))) -or
         ($agent -eq 'mail-watch' -and $jobAgents.MailProcess)
     )
     $AgentConversationProgress.Visibility = if ($active) { 'Visible' } else { 'Collapsed' }
@@ -1123,7 +1367,7 @@ function Update-SpecialistActivity {
 }
 
 function Show-Status {
-    $idle = !$state.Workflow -and !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn -and !$state.MailJob -and !$state.WebJob
+    $idle = !$state.Workflow -and !$state.Round -and !$state.Reload -and !$state.AttachmentJob -and !$state.CompactJob -and !$state.Recording -and !$state.NativeTurn -and !$state.SessionManagement -and !$state.MailJob -and !$state.WebJob
     $modelsReady = $idle -and !$state.RestoreEfforts -and !$state.LegacyModels
     $Messages.Tag = $modelsReady
     if ($workflowSteps) { Update-WorkflowControls $idle }
@@ -1144,29 +1388,32 @@ function Show-Status {
     $count = $recipients.Count
     $recipient = $recipients | Select-Object -First 1
     $ClaudeActive.IsEnabled = $CodexActive.IsEnabled = $idle
-    $Claude.IsEnabled = $modelsReady -and $claudeOn
-    $Codex.IsEnabled = $modelsReady -and $codexOn
+    $canConfigureDelegates = $idle -and $count -eq 1 -and $DelegationEnabled.IsChecked
+    $Claude.IsEnabled = $modelsReady -and ($claudeOn -or $canConfigureDelegates)
+    $Codex.IsEnabled = $modelsReady -and ($codexOn -or $canConfigureDelegates)
     $GeminiActive.IsEnabled = $idle
-    $Gemini.IsEnabled = $GeminiFamily.IsEnabled = $modelsReady -and $geminiOn
+    $Gemini.IsEnabled = $GeminiFamily.IsEnabled = $modelsReady -and ($geminiOn -or $canConfigureDelegates)
     $GeminiEffort.IsEnabled = $GeminiFamily.IsEnabled -and $GeminiEffort.Items.Count -gt 1
     $QwenActive.IsEnabled = $idle
-    $Qwen.IsEnabled = $modelsReady -and $qwenOn
+    $Qwen.IsEnabled = $modelsReady -and ($qwenOn -or $canConfigureDelegates)
     $DeepSeekActive.IsEnabled = $idle
-    $DeepSeek.IsEnabled = $modelsReady -and $deepSeekOn
+    $DeepSeek.IsEnabled = $modelsReady -and ($deepSeekOn -or $canConfigureDelegates)
     $DeepSeekEffort.IsEnabled = $DeepSeek.IsEnabled -and $DeepSeekEffort.Items.Count -gt 1
     $ProjectMode.IsEnabled = $idle
+    $IsolatedWorktrees.IsEnabled = $idle -and [bool] $ProjectMode.IsChecked
     $PermissionProfile.IsEnabled = $idle
     $NativeTools.Visibility = if ($PermissionProfile.SelectedValue -eq 'default') { 'Visible' } else { 'Collapsed' }
     $NativeTools.IsEnabled = $idle -and [bool] $ProjectMode.IsChecked
-    $FollowUp.IsEnabled = $idle -and $count -gt 1
+    $ReplyRounds.IsEnabled = $idle -and $count -gt 1
+    $DelegationEnabled.IsEnabled = $idle -and $count -eq 1
     $ClaudeEffort.IsEnabled = $Claude.IsEnabled -and $ClaudeEffort.Items.Count -gt 1
     $CodexEffort.IsEnabled = $Codex.IsEnabled -and $CodexEffort.Items.Count -gt 1
     $NewProject.IsEnabled = $ChooseRoomFolder.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
-    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob -and !$extensionEditor.Job -and !$jobAgents.Discord
+    $ReloadApp.IsEnabled = $modelsReady -and !$state.DiagnosticJob -and !$extensionEditor.Job -and !$jobAgents.Discord -and !$patreon.Job -and !$patreon.Choosing
     $LanguagePicker.IsEnabled = $ReloadApp.IsEnabled -and !$dashboardState.Job
     $ConnectionDiagnostics.IsEnabled = !$state.DiagnosticJob -and !$state.Reload
     $ConnectionDiagnostics.Content = if ($state.DiagnosticJob) { (Get-BridgeText 'Verificando conexão…') } else { (Get-BridgeText 'Diagnóstico de conexão') }
-    $CompactSession.IsEnabled = $idle -and [bool] $state.ConversationId -and
+    $CompactSession.IsEnabled = $idle -and !$state.AgentView -and [bool] $state.ConversationId -and
         (Test-RoomCommandAvailable $roomSlashCommands['compact'] @(Get-RoomParticipants))
     $ConversationPicker.IsEnabled = $NewConversation.IsEnabled = $idle -and (!$dashboardState -or !$dashboardState.Job)
     $WorkspaceTab.IsEnabled = !$state.Reload
@@ -1175,8 +1422,16 @@ function Show-Status {
     if (!$RoomFolderPath.Text) { $RoomFolderPath.Text = $state.Workspace }
     $RoomFolderPath.ToolTip = $state.Workspace
     $roomControls = !$state.AgentView -and !$state.NativeHistory -and $Sections.SelectedItem -eq $RoomTab
+    $ContextAttachments.Visibility = $CompactSession.Visibility = $ContextParticipants.Visibility = if ($state.AgentView) { 'Collapsed' } else { 'Visible' }
+    $NewSubSession.IsEnabled = $roomControls -and $ConversationPicker.IsEnabled
     $ParticipantsButton.Visibility = $RoomSettings.Visibility = if ($roomControls) { 'Visible' } else { 'Collapsed' }
     if (!$roomControls) { $ParticipantsPopup.IsOpen = $false }
+    $InviteRoomParticipants.IsEnabled = $idle -and $roomControls -and [bool] $state.ConversationId
+    $InviteNativeParticipants.IsEnabled = $idle -and [bool] $state.NativeHistoryPayload
+    $ContinuationSource.Visibility = if ($roomControls -and $state.Continuation) { 'Visible' } else { 'Collapsed' }
+    $ContinuationSource.Text = if ($state.Continuation) {
+        Get-BridgeText 'Continuação de {0} · {1}' @($state.Continuation.provider, $state.Continuation.title)
+    } else { '' }
     $ToggleContext.Visibility = if ($Sections.SelectedItem -eq $SettingsTab) { 'Collapsed' } else { 'Visible' }
     $names = $recipients -join ' + '
     $label = if ($count -eq 1) { $recipient }
@@ -1189,7 +1444,8 @@ function Show-Status {
     $ParticipantsButton.ToolTip = if ($names) { $names } else { Get-BridgeText 'Quem responde' }
     $notice = @(
         if ($ProjectMode.IsChecked) { Get-BridgeText 'Trabalhar na pasta' }
-        if ($FollowUp.IsChecked -and $count -gt 1) { Get-BridgeText 'Incluir réplicas' }
+        if ([int] $ReplyRounds.SelectedValue -gt 0 -and $count -gt 1) { Get-BridgeText '{0} rodadas de réplica' @([int] $ReplyRounds.SelectedValue) }
+        if ($DelegationEnabled.IsChecked -and $count -eq 1) { Get-BridgeText 'Permitir delegação' }
     )
     $SendOptionsNotice.Text = $notice -join ' · '
     $SendOptionsNotice.Visibility = if ($notice.Count) { 'Visible' } else { 'Collapsed' }
@@ -1205,14 +1461,27 @@ function Show-Status {
     $mailCommand = $Draft.Text.Trim() -match '^/email(?:\s|$)'
     $webCommand = $Draft.Text.Trim() -match '^/web(?:\s|$)'
     $mailSignIn = $state.MailJob.Mode -eq 'connect'
-    $agentIdle = $idle -and !$jobAgents.Discord
-    foreach ($agent in $bridgeAgents.Values) { $agent.OpenButton.IsEnabled = $agentIdle }
-    $AgentConversationSend.IsEnabled = $agentIdle -and [bool] $AgentConversationDraft.Text.Trim()
+    $patreonBusy = $patreon.Job -and !$patreon.Job.Quiet
+    $agentIdle = $idle -and !$jobAgents.Discord -and !$patreonBusy -and !$patreon.Choosing
+    $PatreonSettings.IsEnabled = !$patreon.Job -and !$patreon.Choosing -and !$jobAgents.Discord
+    $SavePatreonToken.IsEnabled = $PatreonTokenInput.IsEnabled = $PatreonSettings.IsEnabled -and !$state.WebJob
+    $PatreonCredentialStatus.Text = if ($patreon.Notice -and $patreon.Notice -ne (Get-BridgeText 'Conecte o Patreon em Configurações → Credenciais.')) { $patreon.Notice }
+        elseif ($patreon.Pending) { Get-BridgeText 'Token do Patreon salvo. Em Configurações → Credenciais, escolha Verificar token salvo.' }
+        elseif ($patreon.SetupNotice) { $patreon.SetupNotice }
+        elseif ($patreonPath -and [IO.File]::Exists($patreonPath)) { Get-BridgeText 'Campanha do Patreon conectada.' }
+        else { Get-BridgeText 'Nenhuma campanha conectada.' }
+    $MailCredentialStatus.Text = if ($state.MailJob.Settings) { [string] $state.Notice } else { [string] $state.MailCredentialNotice }
+    foreach ($agent in $bridgeAgents.Values) {
+        $agent.OpenButton.IsEnabled = $agent.Plus.IsEnabled = $agentIdle
+        foreach ($session in $agent.Sessions.Values) { $session.Node.IsEnabled = $agentIdle }
+    }
+    $AgentConversationSend.IsEnabled = $agentIdle -and !$state.AgentHistoryError -and [bool] $AgentConversationDraft.Text.Trim()
     $AgentConversationDraft.IsReadOnly = !$agentIdle
     $AgentModelControls.IsEnabled = $agentIdle
     $BackFromAgent.IsEnabled = $agentIdle
     Update-SpecialistActivity
-    $AgentConversationStatus.Text = if ($state.AgentView) { & $bridgeAgents[$state.AgentView].Status }
+    $AgentConversationStatus.Text = if ($state.AgentHistoryError) { $state.AgentHistoryError }
+        elseif ($state.AgentView) { & $bridgeAgents[$state.AgentView].Status }
     $MailAccounts.IsEnabled = $idle -or $mailSignIn
     $MailAccounts.Content = if ($mailSignIn) { Get-BridgeText 'Cancelar login' } else { Get-BridgeText 'Contas de e-mail' }
     $MailAccounts.ToolTip = if ($mailSignIn) { $MailAccounts.Content }
@@ -1255,7 +1524,7 @@ function Show-Status {
         elseif ($ProjectMode.IsChecked -and $NativeTools.IsChecked) { (Get-BridgeText 'Ferramentas nativas habilitadas. Pedidos de autorização aparecem na sala.') }
         elseif ($count -eq 1 -and $ProjectMode.IsChecked) { (Get-BridgeText '{0} pode trabalhar nos arquivos nesta rodada.' @($recipient)) }
         elseif ($count -eq 1) { (Get-BridgeText 'Só {0} responde nesta rodada.' @($recipient)) }
-        elseif ($FollowUp.IsChecked) { (Get-BridgeText 'Até {0} chamadas, uma resposta e uma réplica por agente.' @(($count * 2))) }
+        elseif ([int] $ReplyRounds.SelectedValue -gt 0) { Get-BridgeText 'Até {0} chamadas, com {1} rodadas de réplica.' @(($count * (1 + [int] $ReplyRounds.SelectedValue)), [int] $ReplyRounds.SelectedValue) }
         elseif ($ProjectMode.IsChecked) { (Get-BridgeText 'Uma chamada por agente. Claude pode editar e Codex analisa os arquivos.') }
         else { (Get-BridgeText 'Uma chamada por agente. As respostas chegam em paralelo.') }
     Update-AgentActivity
@@ -1306,7 +1575,7 @@ function Start-RoomCall($Request, [string] $Script = $runner) {
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
     $process = [Diagnostics.Process]::Start($start)
     $streaming = $Request.action -in 'native-send','native-terminal' -or
-        (!$Request.action -and $Request.agent -in 'claude','codex' -and $Request.projectMode -and $Request.nativeTools)
+        (!$Request.action -and ($Request.delegation -or ($Request.agent -in 'claude','codex' -and $Request.projectMode -and $Request.nativeTools)))
     $output = if ($streaming) { $process.StandardOutput.ReadLineAsync() } else { $process.StandardOutput.ReadToEndAsync() }
     $call = @{ Process = $process; Output = $output; Streaming = $streaming }
     $bytes = [Text.Encoding]::UTF8.GetBytes($payload + [Environment]::NewLine)
@@ -1390,19 +1659,20 @@ function Start-AppReload([string] $Language) {
     if (!$ReloadApp.IsEnabled -or $dashboardState.Job) { return }
     Save-ConversationPreferences
     $state.Drafts[$state.Workspace] = $Draft.Text
-    if ($state.AgentView) { $agentDrafts[$state.AgentView] = $AgentConversationDraft.Text }
+    if ($state.AgentView) { $agentDrafts["$($state.AgentView)/$($state.AgentSession)"] = $AgentConversationDraft.Text }
     $preferences = @{
         workspace = $state.Workspace; conversationId = $state.ConversationId; projectMode = [bool] $ProjectMode.IsChecked
         nativeTools = [bool] $NativeTools.IsChecked; drafts = $state.Drafts
         claudeModel = Get-ModelId $Claude; codexModel = Get-ModelId $Codex
         claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue
-        agentView = $state.AgentView; agentDrafts = $agentDrafts
+        agentView = $state.AgentView; agentSession = $state.AgentSession; agentDrafts = $agentDrafts
     }
     if ($Language -cin 'en','pt') {
         $preferences.language = $Language
         $preferences.claudeActive = [bool] $ClaudeActive.IsChecked
         $preferences.codexActive = [bool] $CodexActive.IsChecked
-        $preferences.followUp = [bool] $FollowUp.IsChecked
+        $preferences.replyRounds = [int] $ReplyRounds.SelectedValue
+        $preferences.delegationEnabled = [bool] $DelegationEnabled.IsChecked
         if ($state.NativeHistory) { $nativeDrafts[$state.NativeHistory.Id] = $NativeDraft.Text }
         $preferences.nativeSession = $state.NativeHistory
         $preferences.nativeDrafts = $nativeDrafts
@@ -1539,29 +1809,50 @@ function Receive-ModelCatalog {
 function Start-ConversationPhase {
     $round = $state.Round
     $transcript = if ($round.Review) { @{ role = 'user'; content = $round.Review.Context } }
-        else { $state.History | Where-Object { $_.role -notin 'mail','mail-query','web-query','web-result','review-request' } | Select-Object -Last 60 role,label,content,attachments }
+        else { $state.History | Where-Object { $_.role -notin 'mail','mail-query','web-query','web-result','review-request','delegation' } | Select-Object -Last 60 role,label,content,attachments }
+    $historyForLookup = if (!$round.Review -and $state.History.Count -gt 12) {
+        @($state.History | Where-Object { $_.role -in 'user','claude','codex','gemini','qwen','deepseek' } |
+            Select-Object role,label,content)
+    }
+    $delegation = if ($round.Delegation) {
+        $choices = @{}
+        foreach ($provider in 'claude','codex','gemini','qwen','deepseek') {
+            $choice = $round[$provider]
+            $choices[$provider] = @{ model = $choice.Model; effort = $choice.Effort; label = $choice.Label }
+        }
+        @{ models = $choices; parent = $state.ConversationId }
+    }
     foreach ($agent in $round.Agents) {
+        $snapshot = $null
         try {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             # A rodada solo do Codex no projeto usa a mesma sessão da passagem com edição.
-            $sessionPhase = if ($round.Solo -and $round.ProjectMode -and $agent -eq 'codex') { 2 } else { $round.Phase }
+            $sessionPhase = if ($round.Solo -and $round.ProjectMode -and $agent -eq 'codex') { 2 } else { [Math]::Min(2, $round.Phase) }
             $key = Get-RoomSessionKey $agent $sessionPhase $round[$agent].Model $round[$agent].Effort $round
             $saved = $round.Sessions[$key]
             $recent = if ($saved.id -and $saved.through -le $state.History.Count) {
                 @(for ($index = $saved.through; $index -lt $state.History.Count; $index++) {
                     $message = $state.History[$index]
-                    if ($index -ne $saved.replyIndex -and $message.role -notin 'mail','mail-query','web-query','web-result','review-request') {
+                    if ($index -ne $saved.replyIndex -and $message.role -notin 'mail','mail-query','web-query','web-result','review-request','delegation') {
                         $message | Select-Object role,label,content,attachments
                     }
                 })
             }
+            $checkout = $round.Worktrees[$agent]
+            if ($checkout) {
+                try { $snapshot = Start-WorktreeTurnSnapshot $checkout.Folder }
+                catch { Write-BridgeEvent 'room.diff' 'snapshot-failed' $agent $_ }
+            }
             $call = Start-RoomCall @{ agent = $agent; model = $round[$agent].Model
-                directory = $directory; transcript = @($transcript); workspace = $round.Workspace
+                directory = $directory; transcript = @($transcript); workspace = if ($round.Worktrees -and $round.Worktrees[$agent]) { $round.Worktrees[$agent].Folder } else { $round.Workspace }
                 projectMode = $round.ProjectMode; nativeTools = $round.NativeTools; permissionProfile = $round.PermissionProfile
                 extensions = @($round.Extensions)
+                delegation = $delegation
                 round = $round.Id; phase = $round.Phase; solo = $round.Solo; effort = $round[$agent].Effort
                 secondOpinion = [bool] $round.Review; restrictedReview = [bool] $round.Review.Restricted
-                remember = [bool] $round.SessionPath; session = $saved.id; recent = @($recent) }
+                remember = [bool] $round.SessionPath; session = $saved.id; recent = @($recent)
+                historyForLookup = @($historyForLookup) }
+            $call.TurnSnapshot = $snapshot
             $call.Clock = $clock
             $call.SessionKey = $key
             $call.Through = $state.History.Count
@@ -1573,7 +1864,11 @@ function Start-ConversationPhase {
             }
             $round.Dispatch.Add($call.Trace)
             $round.Pending[$agent] = $call
-        } catch { $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)") }
+        } catch {
+            Remove-WorktreeTurnSnapshot $snapshot
+            Write-BridgeEvent 'room.send' 'start-failed' $agent $_
+            $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)")
+        }
     }
     Show-Status
     $Timeline.ScrollToEnd()
@@ -1581,10 +1876,12 @@ function Start-ConversationPhase {
 
 function Finish-Round {
     $round = $state.Round
+    Complete-BridgeDelegations $round
     $state.Round = $null
     $state.LastDispatch = @{ Entries = $round.Dispatch.ToArray() }
     $round.Lock.Dispose()
-    $state.Notice = if ($round.Errors.Count) { $round.Errors -join ' · ' }
+    $state.Notice = if ($round.Cancelled) { Get-BridgeText 'Delegação cancelada.' }
+        elseif ($round.Errors.Count) { $round.Errors -join ' · ' }
         elseif (!$round.Solo) { (Get-BridgeText 'Os {0} participantes responderam.' @(($round.Agents.Count))) }
         else { (Get-BridgeText '{0} respondeu.' @((($round[$round.Agents[0]].Label -split ' · ')[0]))) }
     if ($round.ProjectMode) {
@@ -1596,7 +1893,7 @@ function Finish-Round {
 
 function Receive-Participants {
     $round = $state.Round
-    if (!$round -or $state.ApprovalOpen) { return }
+    if (!$round) { return }
     foreach ($agent in @($round.Pending.Keys)) {
         $item = $round.Pending[$agent]
         try {
@@ -1614,7 +1911,11 @@ function Receive-Participants {
             if ($result.error) { throw $result.error }
             if (!$result.reply) { throw (Get-BridgeText 'O agente encerrou sem responder.') }
             $replyLabel = if ($round.Review) { Get-BridgeText 'Segunda opinião · {0}' @($round[$agent].Label) } else { $round[$agent].Label }
-            Add-Message $agent $replyLabel $result.reply
+            $turnChanges = if ($item.TurnSnapshot) {
+                try { Complete-WorktreeTurnSnapshot $item.TurnSnapshot }
+                catch { Write-BridgeEvent 'room.diff' 'snapshot-failed' $agent $_ }
+            }
+            Add-Message $agent $replyLabel $result.reply -TurnChanges $turnChanges
             Read-RoomReply $agent $result.reply
             $item.Trace.Outcome = (Get-BridgeText 'Resposta exibida')
             if ($round.SessionPath -and $result.session) {
@@ -1623,11 +1924,13 @@ function Receive-Participants {
                 Write-ConversationFile $round.SessionPath (ConvertTo-Json $round.Sessions -Depth 6 -Compress)
             }
         } catch {
+            Write-BridgeEvent 'room.reply' 'failed' $agent $_
             $round.Pending.Remove($agent)
             if ($item.Trace.Outcome -eq (Get-BridgeText 'Em andamento')) { $item.Trace.Outcome = (Get-BridgeText 'Falhou') }
             $round.Errors.Add("$($round[$agent].Label): $($_.Exception.Message)")
         } finally {
             if (!$round.Pending.ContainsKey($agent)) {
+                Remove-WorktreeTurnSnapshot $item.TurnSnapshot
                 if ($item.Streaming) { $item.Process.StandardInput.Close() }
                 $item.Process.Dispose()
             }
@@ -1637,8 +1940,8 @@ function Receive-Participants {
         Update-AgentActivity
         return
     }
-    if ($round.FollowUp -and $round.Phase -eq 1 -and !$round.Errors.Count) {
-        $round.Phase = 2
+    if ($round.Phase -le $round.ReplyRounds -and !$round.Errors.Count) {
+        $round.Phase++
         Start-ConversationPhase
         if ($round.Pending.Count) { return }
     }
@@ -1658,6 +1961,7 @@ $Sections.Add_SelectionChanged({
     }
 })
 
+$ReplyRounds.Add_SelectionChanged({ Show-Status })
 $Draft.Add_TextChanged({ Show-Status })
 $Draft.Add_GotKeyboardFocus({
     $ComposerFrame.BorderBrush = [Windows.Media.BrushConverter]::new().ConvertFromString('#AEC6FF')
@@ -1724,8 +2028,11 @@ $ToggleContext.Add_Click({
     Set-ConcordContextVisible $show
 })
 $CloseContext.Add_Click({ $state.ContextPreference = $false; Set-ConcordContextVisible $false })
-$ViewChanges.Add_Click({ Show-ConcordChanges $state.Workspace })
+$ViewChanges.Add_Click({ Show-RoomWorktreeChanges })
 $ConnectionDiagnostics.Add_Click({ Start-ConnectionDiagnostics })
+$OpenBridgeLog.Add_Click({
+    if ([IO.File]::Exists($bridgeLogPath)) { Start-Process notepad.exe -ArgumentList ('"' + $bridgeLogPath + '"') }
+})
 $CompactSession.Add_Click({ [void] (Start-SessionCompaction) })
 $ReviewCardButton.Add_Click({ Show-ConcordChanges $state.Workspace })
 function Add-RoomFiles([string[]] $Paths) {
@@ -1747,15 +2054,64 @@ $AttachFile.Add_Click({
     catch { $state.Notice = $_.Exception.Message }
     Show-Status
 })
-foreach ($toggle in $ClaudeActive, $CodexActive, $GeminiActive, $QwenActive, $DeepSeekActive, $ProjectMode, $NativeTools, $FollowUp) {
+foreach ($toggle in $ClaudeActive, $CodexActive, $GeminiActive, $QwenActive, $DeepSeekActive, $ProjectMode, $NativeTools, $DelegationEnabled) {
     $toggle.Add_Checked({ $state.Notice = ''; Show-Status })
     $toggle.Add_Unchecked({ $state.Notice = ''; Show-Status })
 }
+$IsolatedWorktrees.Add_Click({
+    Save-ConversationPreferences
+    $state.Notice = ''
+    Show-Status
+})
 $PermissionProfile.Add_SelectionChanged({ $state.Notice = ''; Show-Status })
 function Open-RoomOperationLock {
     $path = if ($state.ConversationBase) { $state.ConversationBase + '.json.lock' } else { $state.HistoryPath + '.lock' }
     return [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
 }
+function Add-SessionHeaderPlus($Node, [string] $Label, [string] $Tag, [scriptblock] $Click) {
+    $header = [Windows.Controls.StackPanel]::new()
+    $header.Orientation = 'Horizontal'
+    $title = $Node.Header
+    $Node.Header = $null
+    $title.VerticalAlignment = 'Center'
+    [void] $header.Children.Add($title)
+    $button = New-BridgeAgentButton '+'
+    $button.Tag = $Tag
+    $button.Width = 22
+    $button.Height = 22
+    $button.Padding = '0'
+    $button.Margin = '6,0,0,0'
+    $button.HorizontalContentAlignment = 'Center'
+    $button.ToolTip = Get-BridgeText 'Nova sessão em {0}' @($Label)
+    [Windows.Automation.AutomationProperties]::SetName($button, $button.ToolTip)
+    [Windows.Automation.AutomationProperties]::SetName($Node, $Label)
+    $button.Add_Click($Click)
+    [void] $header.Children.Add($button)
+    $Node.Header = $header
+    return $button
+}
+
+function Add-BridgeAgentSessionNode([string] $Agent, [string] $Session, [string] $Title) {
+    $entry = $bridgeAgents[$Agent]
+    $node = New-SessionNode $Title @{ BridgeAgent = $Agent; Session = $Session }
+    [void] $entry.Node.Items.Add($node)
+    $entry.Sessions[$Session] = @{ Title = $Title; Node = $node }
+}
+
+function New-BridgeAgentSession([string] $Agent) {
+    $entry = $bridgeAgents[$Agent]
+    if (!$entry -or !$entry.Plus.IsEnabled) { return }
+    try {
+        $session = [Guid]::NewGuid().ToString('N')
+        $title = Get-BridgeText 'Sessão {0}' @($entry.Sessions.Count + 1)
+        Write-ConversationFile (Join-Path $directory "agent-$Agent-$session.session") $title
+        Add-BridgeAgentSessionNode $Agent $session $title
+        Open-BridgeAgent $Agent $session
+    } catch {
+        $AgentConversationStatus.Text = Get-BridgeText 'Não foi possível criar a sessão do agente.'
+    }
+}
+
 function Register-BridgeAgent(
     [ValidatePattern('^[a-z][a-z0-9-]{0,39}$')] [string] $Id,
     [string] $Title, [char] $Icon, [string] $OpenLabel, [scriptblock] $Submit,
@@ -1774,20 +2130,36 @@ function Register-BridgeAgent(
     $openButton = New-BridgeAgentButton $OpenLabel
     $openButton.Tag = $Id
     $openButton.Add_Click({ Open-BridgeAgent ([string] $this.Tag) })
+    $openNode = $null
     foreach ($button in @($openButton, $SettingsButton) | Where-Object { $_ }) {
         $action = [Windows.Controls.TreeViewItem]::new()
         $action.Margin = '8,0,0,0'
         $action.Header = $button
         [void] $node.Items.Add($action)
+        if ($button -eq $openButton) {
+            $openNode = $action
+            $openNode.Tag = @{ BridgeAgent = $Id; Session = '' }
+        }
     }
 
     $bridgeAgents[$Id] = @{
         Title = $label; HistoryPath = Join-Path $directory "agent-$Id.json"
+        Node = $node; Sessions = @{}
+        Plus = Add-SessionHeaderPlus $node $label $Id { $_.Handled = $true; New-BridgeAgentSession $this.Tag }
         ModelPath = Join-Path $directory "agent-$Id-models.json"
         Harnesses = $Harnesses; ModelHint = $ModelHint; ModelAction = $ModelAction; NoticeKey = $NoticeKey
-        OpenButton = $openButton; Submit = $Submit; Status = $Status
+        OpenButton = $openButton; OpenNode = $openNode; Submit = $Submit; Status = $Status
     }
     [void] $AgentFolder.Items.Add($node)
+    foreach ($file in Get-ChildItem -LiteralPath $directory -Filter "agent-$Id-*.session" -File | Sort-Object CreationTimeUtc) {
+        if ($file.Name -match "^agent-$Id-([a-f0-9]{32})\.session$") {
+            $session = $Matches[1]
+            try {
+                $title = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)
+                Add-BridgeAgentSessionNode $Id $session $title
+            } catch { continue }
+        }
+    }
 }
 
 function Add-AgentPickerItem($Picker, [string] $Id, [string] $Label) {
@@ -1797,11 +2169,19 @@ function Add-AgentPickerItem($Picker, [string] $Id, [string] $Label) {
     [void] $Picker.Items.Add($item)
 }
 
-$specialistHarnessNames = @{ claude = 'Claude Code'; codex = 'Codex'; gemini = 'Gemini (Antigravity)' }
+$specialistHarnessNames = @{
+    claude = 'Claude Code'; codex = 'Codex'; gemini = 'Gemini (Antigravity)'
+    qwen = 'Qwen Code'; deepseek = 'DeepSeek'
+}
 $specialistFallbackModels = @{
     claude = @($Claude.Items | ForEach-Object { @{ id = $_.Tag; name = $_.Content } })
     codex = @($Codex.Items | ForEach-Object { @{ id = $_.Tag; name = $_.Content } })
+    qwen = @($Qwen.Items | Where-Object Tag -ne 'qwen-configured' | ForEach-Object { @{ id = $_.Tag; name = $_.Content } })
 }
+$state.Models.deepseek = @($state.Models.deepseek | ForEach-Object {
+    $_.name = ($DeepSeek.Items | Where-Object Tag -eq $_.id | Select-Object -First 1).Content
+    $_
+})
 
 function Get-SpecialistGeminiModels($Catalog) {
     $groups = [ordered] @{}
@@ -1862,7 +2242,7 @@ function Sync-AgentModelControls([string] $Agent, [string] $Harness) {
         $models = $state.Models[$Harness]
         if (!$models) { $models = $specialistFallbackModels[$Harness] }
         $AgentModel.Items.Clear()
-        Add-AgentPickerItem $AgentModel '' (Get-BridgeText 'Padrão')
+        if ($Harness -ne 'deepseek') { Add-AgentPickerItem $AgentModel '' (Get-BridgeText 'Padrão') }
         foreach ($model in $models) {
             if ($model.id -and $model.id -ne 'default') { Add-AgentPickerItem $AgentModel $model.id $model.name }
         }
@@ -1870,6 +2250,7 @@ function Sync-AgentModelControls([string] $Agent, [string] $Harness) {
             Add-AgentPickerItem $AgentModel $previous.model $previous.model
         }
         $AgentModel.SelectedValue = if ($previous.model -eq 'default') { '' } else { [string] $previous.model }
+        if ($Harness -eq 'deepseek' -and $AgentModel.SelectedIndex -lt 0) { $AgentModel.SelectedIndex = 0 }
         Update-AgentEfforts $previous.effort
     } finally { $state.SyncingAgentModels = $false }
 }
@@ -1903,44 +2284,62 @@ function Save-AgentModelControls {
     Write-ConversationFile $path (ConvertTo-Json -InputObject @{ harness = $harness; choices = $choices } -Depth 4 -Compress)
 }
 
-function Get-BridgeAgentHistory([string] $Agent) {
+function Get-BridgeAgentHistory([string] $Agent, [string] $Session) {
     if (!$Agent -or !$bridgeAgents.Contains($Agent)) { throw "Unknown agent: $Agent" }
+    if (!$PSBoundParameters.ContainsKey('Session') -and $state.AgentView -eq $Agent) { $Session = $state.AgentSession }
+    if ($Session -match '^[a-f0-9]{32}$') { return Join-Path $directory "agent-$Agent-$Session.json" }
     return $bridgeAgents[$Agent].HistoryPath
 }
 
 function Refresh-BridgeAgentHistory([string] $Agent) {
     if ($state.AgentView -ne $Agent) { return }
     $path = Get-BridgeAgentHistory $Agent
-    $messages = if ([IO.File]::Exists($path)) { ConvertFrom-Json ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) }
+    $state.AgentHistoryError = $null
+    try {
+        $messages = if ([IO.File]::Exists($path)) { ConvertFrom-Json ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) -ErrorAction Stop }
+    } catch {
+        $messages = @()
+        $state.AgentHistoryError = Get-BridgeText 'Não foi possível ler o histórico desta sessão.'
+    }
     $AgentConversationMessages.ItemsSource = [object[]] @($messages | Where-Object { $_ })
-    if ($AgentConversationMessages.Items.Count) { $AgentConversationMessages.ScrollIntoView($AgentConversationMessages.Items[-1]) }
+    if ($AgentConversationMessages.Items.Count) {
+        [void] $AgentConversationMessages.ApplyTemplate()
+        $scroll = $AgentConversationMessages.Template.FindName('AgentMessagesScroll', $AgentConversationMessages)
+        if ($scroll) { $scroll.ScrollToBottom() }
+    }
 }
 
-function Add-BridgeAgentMessage([string] $Agent, [string] $Role, [string] $Label, [string] $Content) {
-    $path = Get-BridgeAgentHistory $Agent
+function Add-BridgeAgentMessage([string] $Agent, [string] $Role, [string] $Label, [string] $Content, [string] $Session) {
+    $path = if ($PSBoundParameters.ContainsKey('Session')) { Get-BridgeAgentHistory $Agent $Session } else { Get-BridgeAgentHistory $Agent }
     $history = if ([IO.File]::Exists($path)) { ConvertFrom-Json ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) }
     $messages = @($history | Where-Object { $_ }) + @{ role = $Role; label = $Label; content = $Content; time = [DateTimeOffset]::UtcNow.ToString('o') }
     Write-ConversationFile $path (ConvertTo-Json -InputObject $messages -Depth 4)
-    Refresh-BridgeAgentHistory $Agent
+    if ($path -eq (Get-BridgeAgentHistory $Agent)) { Refresh-BridgeAgentHistory $Agent }
 }
 
 function Close-BridgeAgent {
     if (!$state.AgentView) { return }
-    $agentDrafts[$state.AgentView] = $AgentConversationDraft.Text
+    $agentDrafts["$($state.AgentView)/$($state.AgentSession)"] = $AgentConversationDraft.Text
     $state.AgentView = $null
+    $state.AgentSession = $null
+    $state.AgentHistoryError = $null
     $AgentConversation.Visibility = 'Collapsed'
     $RoomBody.Visibility = 'Visible'
     Show-Status
 }
 
-function Open-BridgeAgent([string] $Agent) {
+function Open-BridgeAgent([string] $Agent, [string] $Session) {
     if (!$Agent -or !$bridgeAgents.Contains($Agent)) { throw "Unknown agent: $Agent" }
-    if ($state.AgentView -ne $Agent) {
+    $entry = $bridgeAgents[$Agent]
+    if ($Session -and !$entry.Sessions.ContainsKey($Session)) { $Session = '' }
+    if ($state.AgentView -ne $Agent -or [string] $state.AgentSession -ne $Session) {
         Close-NativeSession
         Close-BridgeAgent
         $state.AgentView = $Agent
-        $AgentConversationTitle.Text = $bridgeAgents[$Agent].Title
-        $AgentConversationDraft.Text = [string] $agentDrafts[$Agent]
+        $state.AgentSession = $Session
+        $AgentConversationTitle.Text = if ($Session) { "$($entry.Title) · $($entry.Sessions[$Session].Title)" } else { $entry.Title }
+        $key = "$Agent/$Session"
+        $AgentConversationDraft.Text = if (!$Session -and !$agentDrafts.ContainsKey($key)) { [string] $agentDrafts[$Agent] } else { [string] $agentDrafts[$key] }
         $Sections.SelectedItem = $RoomTab
         $RoomBody.Visibility = 'Collapsed'
         $AgentConversation.Visibility = 'Visible'
@@ -1948,6 +2347,9 @@ function Open-BridgeAgent([string] $Agent) {
         Refresh-BridgeAgentHistory $Agent
         Show-Status
     }
+    $AgentFolder.IsExpanded = $entry.Node.IsExpanded = $true
+    Sync-SessionTree
+    if ($Session) { $entry.Sessions[$Session].Node.BringIntoView() }
     [void] $AgentConversationDraft.Focus()
 }
 
@@ -1955,10 +2357,26 @@ function Start-BridgeWebSearch([string] $Question) {
     Start-BridgeSpecialistCall 'web' $Question
 }
 
-function Start-BridgeSpecialistCall([string] $Agent, [string] $Question, [string] $DisplayText, [string] $DiscordQuestion) {
+function Get-BridgeSpecialistModel([string] $Title, $HarnessPicker = $AgentHarness, $ModelPicker = $AgentModel, $EffortPicker = $AgentEffort) {
+    $harness = [string] $HarnessPicker.SelectedItem.Tag
+    $label = "$Title · $($specialistHarnessNames[$harness])"
+    if ($ModelPicker.SelectedItem.Tag) { $label += " · $($ModelPicker.SelectedItem.Content)" }
+    $modelId = [string] $ModelPicker.SelectedItem.Tag
+    $effort = [string] $EffortPicker.SelectedItem.Tag
+    if ($harness -eq 'gemini') {
+        $model = $state.Models.gemini | Where-Object { $_.id -eq $modelId } | Select-Object -First 1
+        if ($model.variants) {
+            if (!$effort) { $effort = if ($model.variants.medium) { 'medium' } else { $model.efforts[0] } }
+            $modelId = $model.variants[$effort]
+        }
+    }
+    return @{ harness = $harness; model = $modelId; effort = $effort; label = $label }
+}
+
+function Start-BridgeSpecialistCall([string] $Agent, [string] $Question, [string] $DisplayText, [string] $DiscordQuestion, [string] $Session, [switch] $ModerationIntent, [hashtable] $ModelChoice) {
     $entry = $bridgeAgents[$Agent]
     $notice = $entry.NoticeKey
-    $limit = if ($entry.ModelAction -eq 'report-summary') { 12000 } else { 2000 }
+    $limit = if (!$ModerationIntent -and $entry.ModelAction -eq 'report-summary') { 12000 } else { 2000 }
     if (!$Question -or $Question.Length -gt $limit) {
         $state[$notice] = Get-BridgeText 'Digite uma mensagem de até 2.000 caracteres.'
         Show-Status
@@ -1969,32 +2387,31 @@ function Start-BridgeSpecialistCall([string] $Agent, [string] $Question, [string
         $path = Get-BridgeAgentHistory $Agent
         $lock = if ($Agent -in 'email','mail-watch') { Open-BridgeMailLock }
         else { [IO.File]::Open($path + '.lock', 'OpenOrCreate', 'ReadWrite', 'None') }
-        $harness = [string] $AgentHarness.SelectedItem.Tag
-        $label = "$($entry.Title) · $($specialistHarnessNames[$harness])"
-        if ($AgentModel.SelectedItem.Tag) { $label += " · $($AgentModel.SelectedItem.Content)" }
-        $modelId = [string] $AgentModel.SelectedItem.Tag
-        $effort = [string] $AgentEffort.SelectedItem.Tag
-        if ($harness -eq 'gemini') {
-            $model = $state.Models.gemini | Where-Object { $_.id -eq $modelId } | Select-Object -First 1
-            if ($model.variants) {
-                if (!$effort) { $effort = if ($model.variants.medium) { 'medium' } else { $model.efforts[0] } }
-                $modelId = $model.variants[$effort]
-            }
-        }
+        if (!$ModelChoice) { $ModelChoice = Get-BridgeSpecialistModel $entry.Title }
+        $harness = $ModelChoice.harness
         $request = @{ action = $entry.ModelAction; directory = $directory; question = $Question
-            harness = $harness; model = $modelId; effort = $effort }
+            harness = $harness; model = $ModelChoice.model; effort = $ModelChoice.effort }
+        if ($ModerationIntent) { $request.action = 'moderation-intent' }
         if ($DiscordQuestion) {
             $request.action = 'discord-answer'
             $request.request = $DiscordQuestion
         }
         $call = Start-RoomCall $request
+        $sessionId = if ($PSBoundParameters.ContainsKey('Session')) { $Session } elseif ($state.AgentView -eq $Agent) { $state.AgentSession }
         if (!$DiscordQuestion) {
-            Add-BridgeAgentMessage $Agent "$Agent-query" (Get-BridgeText 'Você') $(if ($DisplayText) { $DisplayText } else { $Question })
+            Add-BridgeAgentMessage $Agent "$Agent-query" (Get-BridgeText 'Você') $(if ($DisplayText) { $DisplayText } else { $Question }) -Session $sessionId
         }
-        $state.WebJob = @{ Call = $call; Lock = $lock; Agent = $Agent; Notice = $notice; Label = $label }
+        $state.WebJob = @{ Call = $call; Lock = $lock; Agent = $Agent; Session = $sessionId; Notice = $notice; Label = $ModelChoice.label }
+        if ($ModerationIntent) {
+            $state.WebJob.IntentQuestion = $Question
+            $state.WebJob.ModelChoice = $ModelChoice
+        }
         $lock = $call = $null
         $state[$notice] = Get-BridgeText 'Processando com {0}…' @($specialistHarnessNames[$harness])
-    } catch { $state[$notice] = $_.Exception.Message }
+    } catch {
+        Write-BridgeEvent 'specialist.send' 'start-failed' $harness $_
+        $state[$notice] = $_.Exception.Message
+    }
     finally {
         if ($call) {
             if (!$call.Process.HasExited) { $call.Process.Kill() }
@@ -2008,18 +2425,31 @@ function Start-BridgeSpecialistCall([string] $Agent, [string] $Question, [string
 function Receive-BridgeWebSearch {
     $job = $state.WebJob
     if (!$job -or !$job.Call.Process.HasExited -or !$job.Call.Output.IsCompleted) { return }
+    $intent = $null
     try {
         $result = ConvertFrom-Json -InputObject $job.Call.Output.Result
         if ($result.error) { throw (Get-BridgeText $result.error) }
         if (!$result.reply) { throw (Get-BridgeText 'O agente terminou sem resposta.') }
-        Add-BridgeAgentMessage $job.Agent "$($job.Agent)-result" $job.Label $result.reply
+        if ($job.IntentQuestion) { $intent = ([string] $result.reply).Trim() }
+        else { Add-BridgeAgentMessage $job.Agent "$($job.Agent)-result" $job.Label $result.reply -Session $job.Session }
         $state[$job.Notice] = ''
-    } catch { $state[$job.Notice] = $_.Exception.Message }
+    } catch {
+        Write-BridgeEvent 'specialist.reply' 'failed' $job.Agent $_
+        $state[$job.Notice] = $_.Exception.Message
+    }
     finally {
         $state.WebJob = $null
         $job.Call.Process.Dispose()
         $job.Lock.Dispose()
         Show-Status
+    }
+    if ($intent) {
+        try { Invoke-BridgeModerationIntent $intent $job.IntentQuestion $job.Session $job.ModelChoice }
+        catch {
+            Write-BridgeEvent 'moderation.intent' 'failed' -Failure $_
+            $state[$job.Notice] = Get-BridgeText 'Não foi possível iniciar a consulta.'
+            Show-Status
+        }
     }
 }
 
@@ -2064,12 +2494,16 @@ function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
         Workspace = $state.Workspace
         ProjectMode = $roomMode.ProjectMode
         NativeTools = $roomMode.NativeTools
+        Worktrees = @{}
+        Isolated = $roomMode.Isolated -and !$Review
         PermissionProfile = $permission
         PermissionLabel = if ($Review.Restricted) { Get-BridgeText 'Revisão restrita' }
             elseif ($ProjectMode.IsChecked) { $PermissionProfile.SelectedItem.Content } else { Get-BridgeText 'Modo conversa' }
         Agents = $Agents
         Solo = $Agents.Count -eq 1
-        FollowUp = !$Review -and $Agents.Count -gt 1 -and [bool] $FollowUp.IsChecked
+        ReplyRounds = if (!$Review -and $Agents.Count -gt 1) { [int] $ReplyRounds.SelectedValue } else { 0 }
+        Delegation = !$Review -and $Agents.Count -eq 1 -and [bool] $DelegationEnabled.IsChecked
+        DelegateSessions = @{}
         Review = $Review
         Phase = 1
         Pending = @{}
@@ -2092,6 +2526,11 @@ function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
     }
     try {
         Load-History
+        if ($state.Round.Isolated) {
+            foreach ($agent in $Agents) {
+                $state.Round.Worktrees[$agent] = Get-AgentWorktree $state.Workspace $state.ConversationId $agent -Create
+            }
+        }
         $roomExtensions = Get-RoomSessionExtensions
         $state.Round.Extensions = $roomExtensions.Extensions
         $state.Round.ExtensionKey = $roomExtensions.ExtensionKey
@@ -2105,7 +2544,7 @@ function Start-RoomRound([string[]] $Agents, [hashtable] $Review) {
             Add-Message 'review-request' (Get-BridgeText 'Você') (Get-BridgeText 'Segunda opinião de {0} sobre a resposta de {1}.' @($state.Round[$Agents[0]].Label, $Review.Source))
         } else {
             Add-Message 'user' (Get-BridgeText 'Você') $Draft.Text.Trim() $state.Attachments
-            $FollowUp.IsChecked = $false
+
             $state.Attachments = @()
             Refresh-Attachments
             $Draft.Clear()
@@ -2212,9 +2651,15 @@ function Show-SecondOpinion($Message) {
 $Messages.AddHandler([Windows.Controls.Button]::ClickEvent, [Windows.RoutedEventHandler] {
     param($sender, $eventArgs)
     $button = $eventArgs.OriginalSource
+    if ($button.Name -eq 'OpenDelegatedRoom') { Open-BridgeDelegatedRoom $button.DataContext.Message.childRoom }
     if ($button.Name -eq 'SecondOpinion') { Show-SecondOpinion $button.DataContext.Message }
+    if ($button.Name -eq 'TurnChanges') {
+        $changes = $button.DataContext.Message.turnChanges
+        if ($changes) { Show-ConcordChanges $changes.Folder -TurnChanges $changes }
+    }
 })
 $Send.Add_Click({ Submit-RoomMessage })
+$StopDelegation.Add_Click({ Stop-BridgeDelegation })
 
 Load-History
 Refresh-Room
@@ -2224,14 +2669,17 @@ Show-Status
 . (Join-Path $PSScriptRoot 'Native Terminal.ps1')
 . (Join-Path $PSScriptRoot 'Native History.ps1')
 . (Join-Path $PSScriptRoot 'Concord Conversations.ps1')
+. (Join-Path $PSScriptRoot 'Session Invitation.ps1')
 . (Join-Path $PSScriptRoot 'Concord Changes.ps1')
+. (Join-Path $PSScriptRoot 'Bridge Worktrees.ps1')
 . (Join-Path $PSScriptRoot 'Concord Diagnostics.ps1')
 . (Join-Path $PSScriptRoot 'Concord Approvals.ps1')
+. (Join-Path $PSScriptRoot 'Bridge Delegation.ps1')
 . (Join-Path $PSScriptRoot 'Room Extensions.ps1')
 . (Join-Path $PSScriptRoot 'Concord Compact.ps1')
 . (Join-Path $PSScriptRoot 'Concord Voice.ps1')
 Register-BridgeAgent -Id 'email' -Title 'E-mail' -Icon 0xE715 -OpenLabel 'Buscar e-mails' -SettingsButton $MailAccounts `
-    -Harnesses @('claude','codex') -ModelAction 'email-compose' -NoticeKey 'Notice' `
+    -Harnesses @('claude','codex','qwen','deepseek') -ModelAction 'email-compose' -NoticeKey 'Notice' `
     -ModelHint 'Use /redigir para criar um rascunho com o modelo escolhido. Consultas à caixa usam o Composio.' -Status { $state.Notice } -Submit {
     param($question)
     if ($question -match '(?s)^/(?:redigir|compose)(?:\s+|$)(.*)$') {
@@ -2242,12 +2690,15 @@ Register-BridgeAgent -Id 'email' -Title 'E-mail' -Icon 0xE715 -OpenLabel 'Buscar
     Start-BridgeMailSearch $question -FromAgent
 }
 Register-BridgeAgent -Id 'web' -Title 'Pesquisa Web' -Icon 0xE721 -OpenLabel 'Nova pesquisa' `
-    -Harnesses @('claude','codex','gemini') -ModelAction 'web-research' -NoticeKey 'WebNotice' -Status { $state.WebNotice } -Submit {
+    -Harnesses @('claude','codex','gemini','deepseek') -ModelAction 'web-research' -NoticeKey 'WebNotice' -Status { $state.WebNotice } -Submit {
     param($question)
     Start-BridgeWebSearch $question
     if ($state.WebJob) { $AgentConversationDraft.Clear() }
 }
 . (Join-Path $PSScriptRoot 'Bridge Agent Jobs.ps1')
+. (Join-Path $PSScriptRoot 'Bridge Schedules.ps1')
+Register-BridgeSchedules
+. (Join-Path $PSScriptRoot 'Bridge Patreon.ps1')
 $AgentHarness.Add_SelectionChanged({
     if ($state.SyncingAgentModels -or !$state.AgentView -or !$AgentHarness.SelectedItem.Tag) { return }
     Sync-AgentModelControls $state.AgentView $AgentHarness.SelectedItem.Tag
@@ -2315,13 +2766,14 @@ if ($reloadData) {
     if ($reloadData.language -cin 'en','pt') {
         $ClaudeActive.IsChecked = [bool] $reloadData.claudeActive
         $CodexActive.IsChecked = [bool] $reloadData.codexActive
-        $FollowUp.IsChecked = [bool] $reloadData.followUp
+        $ReplyRounds.SelectedIndex = if ($null -ne $reloadData.replyRounds) { [Math]::Max(0, [Math]::Min(5, [int] $reloadData.replyRounds)) } else { [int] [bool] $reloadData.followUp }
+        $DelegationEnabled.IsChecked = [bool] $reloadData.delegationEnabled
         foreach ($entry in $reloadData.nativeDrafts.PSObject.Properties) { $nativeDrafts[$entry.Name] = [string] $entry.Value }
         $session = $reloadData.nativeSession
         if ($session.Id -and $session.NativeAgent -in 'codex','claude') { Open-NativeSession $session }
     }
     foreach ($entry in $reloadData.agentDrafts.PSObject.Properties) { $agentDrafts[$entry.Name] = [string] $entry.Value }
-    if ($reloadData.agentView -and $bridgeAgents.Contains($reloadData.agentView)) { Open-BridgeAgent $reloadData.agentView }
+    if ($reloadData.agentView -and $bridgeAgents.Contains($reloadData.agentView)) { Open-BridgeAgent $reloadData.agentView $reloadData.agentSession }
     Show-Status
 }
 if ($TestCatalog) {
@@ -2374,15 +2826,18 @@ $ticker = [Windows.Threading.DispatcherTimer]::new()
 $ticker.Interval = [TimeSpan]::FromMilliseconds(150)
 $ticker.Add_Tick({
     Receive-BridgeControl
-    if ($state.ApprovalOpen) { return }
     Receive-NativeHistory
+    Receive-NativeSessionManagement
     Receive-NativeSkills
+    Receive-NativeMcpSettings
+    Receive-SharedMcpLogin
     Receive-NativeTurn
     Sync-OpenNativeHistory
     if ($state.Recording -and $state.Recording.Elapsed.TotalSeconds -ge 120) { Complete-RoomRecording }
     Receive-Participants; Receive-WorkflowStep; Receive-Attachments; Receive-ModelCatalog; Receive-BridgeMail; Receive-BridgeWebSearch
     Complete-WorkspaceAction; Complete-AppReload; Complete-ConnectionDiagnostics; Complete-SessionCompaction
     Receive-DiscordReview
+    Receive-Patreon
     Receive-MailWatch
     Update-SpecialistActivity
 })
@@ -2391,13 +2846,16 @@ $autoRefresh.Interval = [TimeSpan]::FromSeconds(10)
 $autoRefresh.Add_Tick({
     Sync-SessionSidebar
     Sync-MailWatchHistory
+    Sync-BridgeSchedule
+    if ($CronSettingsSection.IsVisible -and $CronEditor.Visibility -ne 'Visible') { Update-BridgeCronRows }
+    Sync-PatreonSnapshot
     if ((Test-ProjectToolsVisible) -and $dashboardState.Data) {
         Start-WorkspaceAction snapshot $null Snapshot -Quiet
     }
 })
 $window.Add_Closing({
     if ($state.Reload) { $_.Cancel = $true; return }
-    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.MailJob -or $state.WebJob -or $extensionEditor.Writing -or $jobAgents.Discord) {
+    if ($state.Workflow -or $state.Round -or $state.AttachmentJob -or $state.CompactJob -or $state.NativeTurn -or $state.SessionManagement -or $state.MailJob -or $state.WebJob -or $extensionEditor.Writing -or $nativeMcps.Writing -or $jobAgents.Discord -or $patreon.Job -or $patreon.Choosing) {
         $_.Cancel = $true
         $state.Notice = (Get-BridgeText 'Aguarde a operação em andamento para fechar a sala.')
         Show-Status
@@ -2414,6 +2872,12 @@ $window.Add_Closed({
     $ticker.Stop()
     Close-BridgeControl
     if ($extensionEditor.Job) { $extensionEditor.Job.Process.Dispose() }
+    if ($nativeMcps.Job) { $nativeMcps.Job.Process.Dispose() }
+    if ($sharedMcpLogin.Job) {
+        try {
+            if (!$sharedMcpLogin.Job.Process.HasExited) { $sharedMcpLogin.Job.Process.Kill() }
+        } finally { $sharedMcpLogin.Job.Process.Dispose() }
+    }
     $autoRefresh.Stop()
     foreach ($job in $nativeHistoryJobs.Values) {
         if (!$job.Process.HasExited) { $job.Process.Kill() }
@@ -2440,6 +2904,7 @@ $window.Add_Loaded({
     Sync-SessionSidebar
     try { $state.Catalog = Start-RoomCall @{ action = 'models'; directory = $directory } }
     catch {
+        Write-BridgeEvent 'models.catalog' 'start-failed' -Failure $_
         $state.Catalog = $null
         Restore-ConversationModels
         Show-Status

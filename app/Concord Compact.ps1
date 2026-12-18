@@ -2,6 +2,7 @@
     $project = [bool] $ProjectMode.IsChecked
     $permission = if ($Restricted) { 'read-only' } elseif ($project) { [string] $PermissionProfile.SelectedValue } else { 'default' }
     return @{ ProjectMode = $project; PermissionProfile = $permission
+        Isolated = $project -and !$Restricted -and [bool] $IsolatedWorktrees.IsChecked
         NativeTools = $project -and ($permission -in 'harness','review','workspace' -or
             ($permission -eq 'default' -and [bool] $NativeTools.IsChecked)) }
 }
@@ -32,6 +33,7 @@ function Get-RoomSessionExtensions {
 function Get-RoomSessionKey($Agent, $Phase, $Model, $Effort, $Mode) {
     $key = @($Agent, $Phase, $Mode.ProjectMode, $Model, $Effort) -join '|'
     if ($Mode.NativeTools) { $key += '|native' }
+    if ($Mode.Isolated) { $key += '|worktree' }
     if ($Mode.PermissionProfile -ne 'default') { $key += "|$($Mode.PermissionProfile)" }
     if ($Agent -in 'claude','codex','gemini' -and $Mode.ExtensionKey) { $key += "|$($Mode.ExtensionKey)" }
     return $key
@@ -82,8 +84,13 @@ function Start-SessionCompaction {
                 continue
             }
             try {
+                $copy = if ($mode.Isolated) { Get-AgentWorktree $state.Workspace $state.ConversationId $agent }
+                if ($mode.Isolated -and !$copy) {
+                    $job.Missing.Add($label)
+                    continue
+                }
                 $job.Pending[$label] = Start-RoomCall @{ action = 'compact'; agent = $agent
-                    model = $target.Model; session = $saved.Value.id; directory = $directory; workspace = $state.Workspace
+                    model = $target.Model; session = $saved.Value.id; directory = $directory; workspace = if ($copy) { $copy.Folder } else { $state.Workspace }
                     projectMode = $mode.ProjectMode; nativeTools = $mode.NativeTools }
                 $job.SessionKeys[$label] = $key
             } catch { $job.Errors.Add("$label · $($_.Exception.Message)") }

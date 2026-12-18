@@ -7,7 +7,13 @@ import { fileURLToPath } from 'node:url';
 
 const patch = fileURLToPath(new URL('./DeepSeek Room.patch.yml', import.meta.url));
 
-export async function deepSeekReply({ model, effort, session, prepareInput, options, timeout }) {
+export function deepSeekHistoryServers(capabilities, url) {
+  return capabilities?.mcpCapabilities?.http === true && url
+    ? [{ type: 'http', name: 'bridge_room_history', url, headers: [] }]
+    : [];
+}
+
+export async function deepSeekReply({ model, effort, session, prepareInput, options, timeout, research = false, historyUrl }) {
   const roaming = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
   const cli = join(roaming, 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
   try { await access(cli); }
@@ -22,6 +28,8 @@ export async function deepSeekReply({ model, effort, session, prepareInput, opti
   let nextId = 0;
   let activeSession, failure;
   const answer = [];
+  const webCalls = new Set();
+  let usedWeb = false;
   child.stderr.resume(); // Diagnostics can include local configuration. Never echo them into the room.
 
   function fail(error) {
@@ -62,6 +70,11 @@ export async function deepSeekReply({ model, effort, session, prepareInput, opti
       const { update } = message.params;
       if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
         answer.push(update.content.text);
+      } else if (research && update?.sessionUpdate === 'tool_call' && ['web_search', 'web_fetch'].includes(update.title)) {
+        webCalls.add(update.toolCallId);
+      } else if (research && update?.sessionUpdate === 'tool_call_update' && webCalls.has(update.toolCallId)
+          && update.status === 'completed' && /https?:\/\//i.test(JSON.stringify(update.content ?? []))) {
+        usedWeb = true;
       }
     } else if (pending.has(message.id)) {
       const { resolve, reject } = pending.get(message.id);
@@ -72,8 +85,9 @@ export async function deepSeekReply({ model, effort, session, prepareInput, opti
   });
 
   try {
-    await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    const workspace = { cwd: options.cwd, mcpServers: [] };
+    const { agentCapabilities } = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const mcpServers = deepSeekHistoryServers(agentCapabilities, historyUrl);
+    const workspace = { cwd: options.cwd, mcpServers };
     let room;
     let resumed = Boolean(session);
     if (resumed) {
@@ -105,7 +119,7 @@ export async function deepSeekReply({ model, effort, session, prepareInput, opti
         sessionId: activeSession, configId: reasoning.id, value: effort,
       });
     }
-    const { prompt, images } = await prepareInput(resumed);
+    const { prompt, images } = await prepareInput(resumed, mcpServers.length > 0);
     const text = images.length ? prompt + '\nNesta integração você recebe apenas a parte textual dos anexos.' : prompt;
     const result = await request('session/prompt', { sessionId: activeSession, prompt: [{ type: 'text', text }] });
     const reply = answer.join('').trim();
@@ -113,7 +127,7 @@ export async function deepSeekReply({ model, effort, session, prepareInput, opti
       throw new Error('O DeepSeek encerrou a rodada sem resposta. Confira o login e a cota da sua conta no DeepSeek Harness.');
     }
     await request('session/close', { sessionId: activeSession }).catch(() => {});
-    return { reply, session: activeSession };
+    return { reply, session: activeSession, ...(research ? { usedWeb } : {}) };
   } catch (error) {
     if (/401|unauthorized|authentication|credential|not logged in/i.test(error.message)) {
       throw new Error('Entre com sua conta na interface do DeepSeek Harness antes de usar a sala.');

@@ -32,6 +32,7 @@ function Show-NativeTerminal($Session, [string] $Command) {
         $lockPath = Join-Path $directory "native-$($Session.Id).lock"
         $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
         $ui.Request = @{ action = 'native-terminal'; agent = $Session.NativeAgent; id = $Session.Id; directory = $directory }
+        if (!$Session.Id) { $ui.Request.folder = $Session.Folder }
         $ui.Worker = (Get-Command Start-RoomCall -CommandType Function).ScriptBlock
         $state.NativeTurn = @{ Terminal = $true }
         Update-NativeComposer
@@ -130,7 +131,8 @@ function Show-NativeTerminal($Session, [string] $Command) {
         }.GetNewClosure())
         [void] $form.ShowDialog()
     } catch {
-        $NativeHistoryStatus.Text = $_.Exception.Message
+        if ($Session.Id) { $NativeHistoryStatus.Text = $_.Exception.Message }
+        else { [void] [Windows.MessageBox]::Show($window, $_.Exception.Message, (Get-BridgeText 'Terminal nativo')) }
     } finally {
         if ($poll) { $poll.Stop() }
         if ($ui.Job) {
@@ -146,7 +148,7 @@ function Show-NativeTerminal($Session, [string] $Command) {
             Update-NativeComposer
             Show-Status
             Start-NativeHistoryRead $Session.NativeAgent
-            Start-NativeHistoryRead $Session.NativeAgent $Session -Quiet
+            if ($Session.Id) { Start-NativeHistoryRead $Session.NativeAgent $Session -Quiet }
         }
     }
 }

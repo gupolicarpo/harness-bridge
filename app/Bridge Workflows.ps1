@@ -363,6 +363,7 @@ function Start-WorkflowStep($Job) {
         round = if ($index -eq 1) { [Guid]::NewGuid().ToString('N').Substring(0,12) } else { $Job.Record.id }
         nativeTools = $false; permissionProfile = if ($index -eq 1) { 'workspace' } else { 'read-only' }
         transcript = @($Job.Record.context) + $prior + @{ role = 'user'; label = 'User'; content = $task }
+        historyForLookup = @($Job.Record.context)
     }
     if ($choice.effort -and $choice.harness -ne 'gemini') { $request.effort = $choice.effort }
     $Job.Call = Start-RoomCall $request

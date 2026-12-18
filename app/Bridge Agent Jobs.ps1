@@ -23,7 +23,7 @@ function Get-MailWatchStatus {
     return $jobAgents.MailStatus
 }
 
-function Invoke-MailWatchControl([string] $Mode) {
+function Invoke-MailWatchControl([string] $Mode, [string] $Session) {
     if ($jobAgents.MailProcess) { return }
     $jobAgents.MailNotice = ''
     $jobAgents.MailChecked = [DateTime]::MinValue
@@ -31,6 +31,7 @@ function Invoke-MailWatchControl([string] $Mode) {
         $windowsPS = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $watchScript +
             '" -Mode ' + $Mode + ' -NodePath "' + $node + '" -Language ' + $bridgeLanguage
+        if ($Session -match '^[a-f0-9]{32}$') { $arguments += ' -Session ' + $Session }
         $parameters = @{ FilePath = $windowsPS; ArgumentList = $arguments; WindowStyle = 'Hidden'; PassThru = $true }
         if ($Mode -ne 'Run') { $parameters.Wait = $true }
         $process = Start-Process @parameters
@@ -67,9 +68,11 @@ function Show-MailWatchSettings {
     if ($data -and $actions.Contains($data.mode)) { Invoke-MailWatchControl $actions[$data.mode] }
 }
 
-function Start-DiscordReview([string] $Action, [string] $Question) {
+function Start-DiscordReview([string] $Action, [string] $Question, [string] $Session, [hashtable] $ModelChoice, [switch] $QuestionAlreadyShown) {
     if ($jobAgents.Discord -or $state.WebJob) { return }
+    $patreon.Notice = ''
     $lock = $null
+    if (!$PSBoundParameters.ContainsKey('Session') -and $state.AgentView -eq 'discord-review') { $Session = $state.AgentSession }
     try {
         $lock = Open-BridgeMailLock
         $request = @{ action = $Action }
@@ -90,24 +93,34 @@ function Start-DiscordReview([string] $Action, [string] $Question) {
             $request.includeText = [bool] ($Question -and $Question -notmatch '^/(?:review|revisar)$')
             if ($request.includeText) {
                 $request.question = $Question
-                $historyPath = Get-BridgeAgentHistory 'discord-review'
+                $historyPath = Get-BridgeAgentHistory 'discord-review' $Session
                 if ([IO.File]::Exists($historyPath)) {
                     $past = ConvertFrom-Json ([IO.File]::ReadAllText($historyPath, [Text.Encoding]::UTF8))
                     $request.previous = @($past | Where-Object role -eq 'discord-query' | Select-Object -Last 4 -ExpandProperty content)
                     [array]::Reverse($request.previous)
+                    if ($QuestionAlreadyShown) {
+                        $sent = $past | Where-Object { $_.role -eq 'discord-review-query' -and $_.content -ceq $Question } | Select-Object -Last 1
+                        if ($sent) {
+                            $sent.role = 'discord-query'
+                            Write-ConversationFile $historyPath (ConvertTo-Json -InputObject @($past) -Depth 4)
+                        }
+                    }
                 }
             }
         }
         $call = Start-RoomCall $request -Script $discordScript
-        $jobAgents.Discord = @{ Action = $Action; Call = $call; Lock = $lock; Question = $(if ($request.includeText) { $Question }) }
+        $jobAgents.Discord = @{ Action = $Action; Call = $call; Lock = $lock; Session = $Session; ModelChoice = $ModelChoice; Question = $(if ($request.includeText) { $Question }) }
         $lock = $null
-        if ($Action -eq 'review' -and $Question) {
-            Add-BridgeAgentMessage 'discord-review' 'discord-query' (Get-BridgeText 'Você') $Question
+        if ($Action -eq 'review' -and $Question -and !$QuestionAlreadyShown) {
+            Add-BridgeAgentMessage 'discord-review' 'discord-query' (Get-BridgeText 'Você') $Question -Session $Session
         }
         if ($Action -eq 'connect') { $discordButton.Content = Get-BridgeText 'Cancelar login' }
         $jobAgents.DiscordNotice = if ($Action -eq 'connect') { Get-BridgeText 'Conclua o login no navegador.' }
             else { Get-BridgeText 'Verificando mensagens do canal…' }
-    } catch { $jobAgents.DiscordNotice = Get-BridgeText 'Não foi possível iniciar a revisão do Discord.' }
+    } catch {
+        Write-BridgeEvent "discord.$Action" 'start-failed' -Failure $_
+        $jobAgents.DiscordNotice = Get-BridgeText 'Não foi possível iniciar a revisão do Discord.'
+    }
     finally {
         if ($lock) { $lock.Dispose() }
         Show-Status
@@ -184,20 +197,6 @@ function Receive-DiscordReview {
             $jobAgents.DiscordNotice = Get-BridgeText 'Bot conectado. Defina o canal para revisão.'
         } else {
             if ($null -eq $data.reviewed) { throw 'Discord did not confirm the review.' }
-            $report = @(
-                if ($data.channelName) { Get-BridgeText 'Canal consultado: {0}' @($data.channelName) }
-                if ($data.requestedAuthor) {
-                    Get-BridgeText 'Mensagens encontradas de {0}: {1}' @($data.requestedAuthor,$data.reviewed)
-                    if ($data.mode -eq 'recent') { Get-BridgeText 'A busca por autor verificou até {0} mensagens recentes desse canal.' @($data.scanned) }
-                } else { Get-BridgeText 'Mensagens de usuários revisadas: {0}' @($data.reviewed) }
-                if ($data.reviewed -and !$data.textAvailable) { Get-BridgeText 'O Discord não disponibilizou o texto das mensagens.' }
-                foreach ($flag in $data.flags) {
-                    if ($flag.kind -eq 'mentions') { Get-BridgeText 'Menções em massa · mensagem {0}' @($flag.id) }
-                    elseif ($flag.kind -eq 'repetition') { Get-BridgeText 'Texto repetido {0} vezes · mensagem {1}' @($flag.count, $flag.id) }
-                }
-                if (!$data.flags.Count) { Get-BridgeText 'Nenhum sinal encontrado pelas regras desta revisão.' }
-            )
-            Add-BridgeAgentMessage 'discord-review' 'assistant' (Get-BridgeText 'Moderação do Discord') ($report -join [Environment]::NewLine)
             if ($job.Question) {
                 $answerEvidence = ConvertTo-Json -InputObject @{
                     channel = $data.channelName
@@ -209,10 +208,24 @@ function Receive-DiscordReview {
                     flags = @($data.flags)
                     excerpts = @($data.excerpts)
                 } -Depth 4 -Compress
+            } else {
+                $report = @(
+                    if ($data.channelName) { Get-BridgeText 'Canal consultado: {0}' @($data.channelName) }
+                    Get-BridgeText 'Mensagens de usuários revisadas: {0}' @($data.reviewed)
+                    if ($data.reviewed -and !$data.textAvailable) { Get-BridgeText 'O Discord não disponibilizou o texto das mensagens.' }
+                    foreach ($flag in $data.flags) {
+                        if ($flag.kind -eq 'mentions') { Get-BridgeText 'Menções em massa · mensagem {0}' @($flag.id) }
+                        elseif ($flag.kind -eq 'repetition') { Get-BridgeText 'Texto repetido {0} vezes · mensagem {1}' @($flag.count, $flag.id) }
+                    }
+                    if (!$data.flags.Count) { Get-BridgeText 'Nenhum sinal encontrado pelas regras desta revisão.' }
+                )
+                Add-BridgeAgentMessage 'discord-review' 'assistant' (Get-BridgeText 'Moderação do Discord') ($report -join [Environment]::NewLine) -Session $job.Session
             }
             $jobAgents.DiscordNotice = ''
         }
     } catch {
+        $safeCode = if ($_.Exception.Message -cin 'discord-channel-forbidden','discord-channel-not-found','discord-channel-ambiguous','discord-author-ambiguous') { $_.Exception.Message } else { 'failed' }
+        Write-BridgeEvent "discord.$($job.Action)" $safeCode -Failure $_
         $message = switch ($_.Exception.Message) {
             'discord-channel-forbidden' { 'O Discord recusou o acesso ao canal. Confira o link e se o bot pode ver o canal e ler o histórico.' }
             'discord-channel-not-found' { 'O Discord não encontrou esse canal no servidor configurado. Use o link do canal de texto.' }
@@ -229,7 +242,7 @@ function Receive-DiscordReview {
         $discordButton.Content = Get-BridgeText 'Configurar Discord'
     }
     if ($answerEvidence) {
-        Start-BridgeSpecialistCall 'discord-review' $answerEvidence.Substring(0, [Math]::Min($answerEvidence.Length, 12000)) -DiscordQuestion $job.Question
+        Start-BridgeSpecialistCall 'discord-review' $answerEvidence.Substring(0, [Math]::Min($answerEvidence.Length, 12000)) -DiscordQuestion $job.Question -Session $job.Session -ModelChoice $job.ModelChoice
     } else { Show-Status }
 }
 
@@ -241,7 +254,7 @@ function Sync-MailWatchHistory {
         $jobAgents.MailStamp = $stamp
         Refresh-BridgeAgentHistory 'mail-watch'
     }
-    $AgentConversationStatus.Text = Get-MailWatchStatus
+    $AgentConversationStatus.Text = if ($state.AgentHistoryError) { $state.AgentHistoryError } else { Get-MailWatchStatus }
 }
 
 function Start-AgentReportSummary([string] $Agent, [string] $Command) {
@@ -254,7 +267,7 @@ function Start-AgentReportSummary([string] $Agent, [string] $Command) {
     $reportRole = if ($Agent -eq 'mail-watch') { 'mail' } else { 'assistant' }
     $path = Get-BridgeAgentHistory $Agent
     $report = if ([IO.File]::Exists($path)) {
-        ConvertFrom-Json ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) |
+        (ConvertFrom-Json ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8))) |
             Where-Object { $_.role -eq $reportRole } | Select-Object -Last 1
     }
     if (!$report.content) {
@@ -267,32 +280,61 @@ function Start-AgentReportSummary([string] $Agent, [string] $Command) {
     if ($state.WebJob) { $AgentConversationDraft.Clear() }
 }
 
+function Invoke-BridgeModerationIntent([string] $Intent, [string] $Question, [string] $Session, [hashtable] $ModelChoice) {
+    if ($Intent -ceq 'discord') {
+        Start-DiscordReview 'review' $Question -Session $Session -ModelChoice $ModelChoice -QuestionAlreadyShown
+        return
+    }
+    if ($Intent -cin 'patreon', 'patreon-weekly', 'patreon-cancellations') {
+        [void] (Start-PatreonSnapshot -ThisWeek:($Intent -ceq 'patreon-weekly') -Cancellations:($Intent -ceq 'patreon-cancellations') -Session $Session)
+        return
+    }
+    $patreon.Notice = ''
+    $answer = Get-BridgeText 'Você quer consultar o Patreon ou o Discord? Diga qual serviço e o que deseja conferir.'
+    Add-BridgeAgentMessage 'discord-review' 'discord-review-result' (Get-BridgeText 'Moderação do Discord') $answer -Session $Session
+    Show-Status
+}
+
 Register-BridgeAgent -Id 'mail-watch' -Title 'Vigia de e-mails' -Icon 0xE823 -OpenLabel 'Abrir relatórios' -SettingsButton $watchButton `
-    -Harnesses @('claude','codex','gemini') -ModelAction 'report-summary' -NoticeKey 'MailSummaryNotice' `
+    -Harnesses @('claude','codex','gemini','qwen','deepseek') -ModelAction 'report-summary' -NoticeKey 'MailSummaryNotice' `
     -ModelHint 'Use /resumir para enviar o último relatório ao modelo escolhido. A consulta por horário usa o Composio.' -Status { Get-MailWatchStatus } -Submit {
     param($text)
     $state.MailSummaryNotice = ''
     if ($text -match '^/(?:resumir|summarize)$') { Start-AgentReportSummary 'mail-watch' $text }
     elseif ($text -match '^/(?:rodar|run)$') {
-        Invoke-MailWatchControl 'Run'
+        Invoke-MailWatchControl 'Run' $state.AgentSession
         $AgentConversationDraft.Clear()
     } else { $AgentConversationStatus.Text = Get-BridgeText 'Digite /rodar para consultar agora.' }
 }
 Register-BridgeAgent -Id 'discord-review' -Title 'Moderação do Discord' -Icon 0xEA18 -OpenLabel 'Abrir revisão do Discord' -SettingsButton $discordButton `
-    -Harnesses @('claude','codex','gemini') -ModelAction 'report-summary' -NoticeKey 'DiscordSummaryNotice' `
-    -ModelHint 'Envie uma pergunta para o modelo escolhido consultar o canal. Use /revisar para obter apenas a revisão automática.' `
+    -Harnesses @('claude','codex','gemini','qwen','deepseek') -ModelAction 'report-summary' -NoticeKey 'DiscordSummaryNotice' `
+    -ModelHint 'Pergunte sobre o canal ou peça para checar o Patreon. Use /revisar para a revisão automática.' `
     -Status {
         if ($state.DiscordSummaryNotice) { $state.DiscordSummaryNotice }
+        elseif ($jobAgents.Discord) { $jobAgents.DiscordNotice }
+        elseif ($patreon.Notice) { $patreon.Notice }
         elseif ($jobAgents.DiscordNotice) { $jobAgents.DiscordNotice }
         elseif (![IO.File]::Exists((Get-BridgeMailPath 'discordbot'))) { Get-BridgeText 'Conecte o bot em Configurar Discord para começar.' }
         elseif (![IO.File]::Exists((Join-Path $directory 'discord-review.json'))) { Get-BridgeText 'Bot conectado. Defina o canal para revisão.' }
     } -Submit {
     param($text)
     $state.DiscordSummaryNotice = ''
-    if ($text -match '^/(?:resumir|summarize)$') { Start-AgentReportSummary 'discord-review' $text }
-    else {
+    if ($text -match '^/(?:patreon|patreo)$') {
+        if (Start-PatreonSnapshot) {
+            Add-BridgeAgentMessage 'discord-review' 'discord-review-query' (Get-BridgeText 'Você') $text -Session $patreon.Job.Session
+            $AgentConversationDraft.Clear()
+        }
+    } elseif ($text -match '^/(?:resumir|summarize)$') {
+        $patreon.Notice = ''
+        Start-AgentReportSummary 'discord-review' $text
+    }
+    elseif ($text -match '^/(?:review|revisar)$') {
         Start-DiscordReview 'review' $text
         if ($jobAgents.Discord.Action -eq 'review') { $AgentConversationDraft.Clear() }
+    } else {
+        $patreon.Notice = $jobAgents.DiscordNotice = ''
+        Start-BridgeSpecialistCall 'discord-review' $text -ModerationIntent
+        if ($state.WebJob.IntentQuestion) { $AgentConversationDraft.Clear() }
     }
 }
 $watchButton.Add_Click({ Show-MailWatchSettings })

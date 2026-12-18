@@ -1,4 +1,4 @@
-﻿function Invoke-ConcordGit([string] $Executable, [string] $Folder, [string] $Arguments) {
+﻿function Invoke-ConcordGit([string] $Executable, [string] $Folder, [string] $Arguments, [hashtable] $Environment) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $Executable
     $start.WorkingDirectory = $Folder
@@ -8,6 +8,7 @@
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    foreach ($key in $Environment.Keys) { $start.EnvironmentVariables[$key] = $Environment[$key] }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
@@ -19,7 +20,7 @@
     } finally { $process.Dispose() }
 }
 
-function Read-ConcordChanges([string] $Folder) {
+function Read-ConcordChanges([string] $Folder, [string] $Base) {
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     if (!$git) { return @{ Notice = (Get-BridgeText 'O Git precisa estar instalado para mostrar as alterações.') } }
     $inside = Invoke-ConcordGit $git.Source $Folder 'rev-parse --is-inside-work-tree'
@@ -30,7 +31,11 @@ function Read-ConcordChanges([string] $Folder) {
     if ($result.Code -ne 0) { return @{ Notice = (Get-BridgeText 'O Git não conseguiu ler o estado desta pasta.') } }
     $status = $result.Lines
     $head = Invoke-ConcordGit $git.Source $Folder 'rev-parse --verify --quiet HEAD'
-    $baseline = if ($head.Code -eq 0) { 'HEAD' } else { '--cached' }
+    $baseline = if ($Base -match '^[a-f0-9]{40,64}$') { $Base } elseif ($head.Code -eq 0) { 'HEAD' } else { '--cached' }
+    if ($baseline -eq $Base) {
+        $committed = Invoke-ConcordGit $git.Source $Folder "diff --name-status --no-ext-diff $Base HEAD -- ."
+        $status = @($status + $committed.Lines | Where-Object { $_ })
+    }
     $result = Invoke-ConcordGit $git.Source $Folder "diff --no-color --no-ext-diff --no-textconv --no-relative $baseline -- ."
     if ($result.Code -ne 0) { return @{ Notice = (Get-BridgeText 'O Git não conseguiu ler as diferenças nesta pasta.') } }
     $patch = $result.Lines
@@ -79,7 +84,7 @@ function ConvertTo-ConcordPatchFile($Section) {
     return [pscustomobject] @{ Name = $name; Lines = $Section; Columns = $columns }
 }
 
-function New-ConcordChangesWindow([string] $Folder) {
+function New-ConcordChangesWindow([string] $Folder, [string] $Base, $TurnChanges) {
     [xml] $changesMarkup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -193,7 +198,8 @@ function New-ConcordChangesWindow([string] $Folder) {
     $form = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($changesMarkup))
     $form.FontFamily = $window.FontFamily
     $form.Resources['ReviewMono'] = $window.Resources['MonoFont']
-    $changes = Read-ConcordChanges $Folder
+    $changes = if ($TurnChanges) { $TurnChanges } else { Read-ConcordChanges $Folder $Base }
+    if ($TurnChanges) { $form.Title = Get-BridgeText 'Alterações desta resposta' }
     $form.FindName('ChangesPath').Text = $Folder
     $form.FindName('ChangesPath').ToolTip = $Folder
     $form.FindName('FilesHeading').Text = (Get-BridgeText 'Alterações do projeto · {0} arquivo(s)' @(($changes.Status.Count)))
@@ -202,8 +208,8 @@ function New-ConcordChangesWindow([string] $Folder) {
         $form.FindName('AddedLines').Text = "+$($changes.Add)"
         $form.FindName('RemovedLines').Text = "−$($changes.Remove)"
     }
-    $notice = $changes.Notice
-    if ($changes.Patch.Count -gt 1500 -or $changes.Status.Count -gt 500) { $notice += (Get-BridgeText ' A visualização mostra apenas o início da lista ou do diff.') }
+    $notice = if ($TurnChanges) { Get-BridgeText 'Alterações desta resposta' } else { $changes.Notice }
+    if ($changes.Truncated -or $changes.Patch.Count -gt 1500 -or $changes.Status.Count -gt 500) { $notice += (Get-BridgeText ' A visualização mostra apenas o início da lista ou do diff.') }
     $form.FindName('ChangesNotice').Text = $notice
     $sections = [Collections.Generic.List[object]]::new()
     $part = [Collections.Generic.List[string]]::new()
@@ -264,9 +270,9 @@ function New-ConcordChangesWindow([string] $Folder) {
     return $form
 }
 
-function Show-ConcordChanges([string] $Folder) {
+function Show-ConcordChanges([string] $Folder, [string] $Base, $TurnChanges) {
     try {
-        $form = New-ConcordChangesWindow $Folder
+        $form = New-ConcordChangesWindow $Folder $Base $TurnChanges
         $form.Owner = $window
         $null = $form.ShowDialog()
     } catch { Show-ConcordText (Get-BridgeText 'Ver alterações') $_.Exception.Message }

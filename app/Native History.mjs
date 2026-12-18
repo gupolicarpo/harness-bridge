@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const pageSize = 100;
 const historySize = 160;
+const sessionActions = { 'native-archive': 'archive', 'native-unarchive': 'unarchive', 'native-delete': 'delete' };
 
 async function bridgeSessions(directory) {
   const known = new Set();
@@ -34,9 +35,10 @@ function sessionTitle(value, fallback) {
   return typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim().slice(0, 130) : fallback;
 }
 
-export async function nativeHistory({ agent, action, id, directory, name }, codex) {
+export async function nativeHistory({ agent, action, id, directory, name, archived = false }, codex) {
   if (agent !== 'claude' && agent !== 'codex') throw new Error('Harness desconhecido.');
   const listing = action === 'native-list';
+  const operation = Object.hasOwn(sessionActions, action) ? sessionActions[action] : undefined;
   if (!listing && (typeof id !== 'string' || !uuid.test(id))) throw new Error('Sessão inválida.');
   const known = await bridgeSessions(directory);
   if (!listing && known.has(id.toLowerCase())) throw new Error('Abra esta sessão pela sala do Bridge.');
@@ -48,8 +50,24 @@ export async function nativeHistory({ agent, action, id, directory, name }, code
   let entries;
   if (agent === 'claude') {
     const require = createRequire(import.meta.url);
-    const sdk = pathToFileURL(require.resolve('@anthropic-ai/claude-agent-sdk'));
-    const { listSessions, getSessionMessages, getSessionInfo, renameSession } = await import(sdk);
+    const sdkPackage = '@anthropic-ai/claude-agent-sdk';
+    const optionalFolder = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'HarnessBridge', 'optional', 'claude-history');
+    let sdkPath;
+    try {
+      sdkPath = require.resolve(sdkPackage, optionalFolder ? { paths: [optionalFolder, import.meta.dirname] } : undefined);
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error;
+      throw new Error('O histórico do Claude Code exige a instalação separada do SDK. Consulte “Optional Claude Code history” no README do Harness Bridge.');
+    }
+    const sdk = pathToFileURL(sdkPath);
+    const { listSessions, getSessionMessages, getSessionInfo, renameSession,
+      archiveSession, unarchiveSession, deleteSession } = await import(sdk);
+    if (operation) {
+      const mutate = { archive: archiveSession, unarchive: unarchiveSession, delete: deleteSession }[operation];
+      if (typeof mutate !== 'function') throw new Error('Atualize o harness para gerenciar esta sessão.');
+      await mutate(id);
+      return { session: id, operation };
+    }
     if (action === 'native-target' || renaming) {
       const session = await getSessionInfo(id);
       if (!session?.cwd) throw new Error('O Claude Code não encontrou a pasta da sessão.');
@@ -60,13 +78,20 @@ export async function nativeHistory({ agent, action, id, directory, name }, code
       return { cwd: session.cwd };
     }
     entries = listing
-      ? (await listSessions({ limit: pageSize })).map(session => ({
+      ? (await listSessions()).filter(session => Boolean(session.archived) === archived).slice(0, pageSize).map(session => ({
           id: session.sessionId, title: session.customTitle || session.summary, cwd: session.cwd,
           updated: session.lastModified,
         }))
       : (await getSessionMessages(id)).filter(entry => !entry.parent_tool_use_id).map(entry => ({
           role: entry.type === 'user' ? 'user' : 'agent', content: text(entry.message?.content),
         }));
+  } else if (operation) {
+    try { await codex(`thread/${operation}`, { threadId: id }); }
+    catch (error) {
+      if (error.code === -32601) throw new Error('Atualize o harness para gerenciar esta sessão.');
+      throw error;
+    }
+    return { session: id, operation };
   } else if (action === 'native-target' || renaming) {
     const { thread } = await codex('thread/read', { threadId: id });
     if (thread.status?.type === 'active') throw new Error('Já existe uma resposta em andamento nessa sessão.');
@@ -78,7 +103,7 @@ export async function nativeHistory({ agent, action, id, directory, name }, code
     return { cwd: thread.cwd };
   } else if (listing) {
     const result = await codex('thread/list', {
-      limit: pageSize, sortKey: 'updated_at', archived: false, excludedThreadIds: [...known].slice(-100), useStateDbOnly: true,
+      limit: pageSize, sortKey: 'updated_at', archived, excludedThreadIds: [...known].slice(-100), useStateDbOnly: true,
       sourceKinds: ['cli', 'vscode', 'appServer', 'exec'],
     });
     entries = result.data.map(thread => ({

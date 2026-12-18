@@ -96,7 +96,7 @@ const participant = z.object({
 });
 
 function tool(name, description, inputSchema, action, readOnly = false) {
-  const sendsMessage = name === 'send' || name === 'send_native';
+  const sendsMessage = name === 'send' || name === 'send_native' || name === 'send_moderation';
   server.registerTool('bridge_' + name, {
     description, inputSchema, annotations: {
       readOnlyHint: readOnly, openWorldHint: sendsMessage || name === 'compact', destructiveHint: sendsMessage,
@@ -124,6 +124,7 @@ tool('open_native', 'Open a listed original Codex or Claude Code session.', nati
 tool('configure_room', 'Change participants, model/effort, project mode or replies using the current permission profile.', {
   ...roomTarget, participants: z.array(participant).max(5).optional(),
   projectMode: z.boolean().optional(), followUp: z.boolean().optional(),
+  replyRounds: z.number().int().min(0).max(5).optional(), delegationEnabled: z.boolean().optional(),
 }, 'configure');
 tool('attach', 'Prepare existing local files as room draft attachments. A later send explicitly includes them.', {
   ...roomTarget, paths: z.array(z.string().min(1).max(2048)).min(1).max(4),
@@ -134,6 +135,9 @@ tool('send', 'Send the requested message to the named room. /email commands use 
 tool('send_native', 'Continue the currently open original session with the requested message. Uses the native harness and its permissions.', {
   ...nativeTarget, message: message.trim().min(1),
 }, 'send-native');
+tool('send_moderation', 'Send the requested message to the open Discord and Patreon moderation session. Use the workspace and agentSession from bridge_status. This can use the selected model quota.', {
+  workspace, session: z.string().regex(/^(?:[a-f0-9]{32})?$/), message: z.string().trim().min(1).max(2000),
+}, 'send-moderation');
 tool('email_connect', 'Start browser sign-in to connect a Gmail or Outlook mailbox through Composio without an API key. Start it only at the user’s request.', {
   provider: z.enum(['gmail', 'outlook']),
 }, 'email-connect');
@@ -142,7 +146,7 @@ tool('diagnostics', 'Start the Bridge connection diagnostic without sending a mo
 tool('diagnostics_result', 'Read the completed connection report, or see if it is still running.', {}, 'diagnostics-result', true);
 tool('refresh_project', 'Refresh the existing Concord project resources for the current folder.', { workspace }, 'project-refresh');
 tool('project_status', 'Read the project resources panel status, agents, and task summaries.', {}, 'project-status', true);
-tool('show_view', 'Show the room, project resources, context panel, Agents menu, or a specialist conversation.', { view: z.enum(['room', 'project', 'context', 'agents', 'web-research', 'email']) }, 'view');
+tool('show_view', 'Show the room, project resources, context panel, Agents menu, credentials settings, or a specialist conversation.', { view: z.enum(['room', 'project', 'context', 'agents', 'credentials', 'web-research', 'email']) }, 'view');
 tool('window', 'Show, minimize or reload the current window when idle.', { mode: z.enum(['show', 'minimize', 'reload']) }, 'window');
 
 await server.connect(new StdioServerTransport());

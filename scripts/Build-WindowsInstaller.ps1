@@ -54,6 +54,9 @@ Push-Location -LiteralPath $source
 try {
     & $npm ci --omit=dev --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org "--userconfig=$userConfig" "--globalconfig=$globalConfig"
     if ($LASTEXITCODE) { throw 'Could not install the locked production dependencies.' }
+    if (Get-ChildItem -LiteralPath 'node_modules' -Recurse -Directory -Filter 'claude-agent-sdk*') {
+        throw 'The Claude Agent SDK must be installed separately from the release payload.'
+    }
     & (Join-Path $source 'Build Launcher.ps1')
 } finally { Pop-Location }
 

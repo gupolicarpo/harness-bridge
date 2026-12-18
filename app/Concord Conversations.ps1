@@ -30,6 +30,15 @@ function Save-ConversationPreferences([string] $Name = $ConversationPicker.Selec
         claudeEffort = $ClaudeEffort.SelectedValue
         codexEffort = $CodexEffort.SelectedValue
         permissionProfile = $PermissionProfile.SelectedValue
+        isolatedWorktrees = [bool] $IsolatedWorktrees.IsChecked
+        replyRounds = [int] $ReplyRounds.SelectedValue
+        delegationEnabled = [bool] $DelegationEnabled.IsChecked
+    }
+    if ($state.Continuation) { $preferences.continuation = $state.Continuation }
+    if ($state.Delegation) { $preferences.delegation = $state.Delegation }
+    if ($state.Continuation -or $state.Delegation -or $DelegationEnabled.IsChecked) {
+        $preferences.claudeActive = [bool] $ClaudeActive.IsChecked
+        $preferences.codexActive = [bool] $CodexActive.IsChecked
     }
     if ($state.RestoreEfforts) {
         $preferences.claudeEffort = $state.RestoreEfforts.claude
@@ -63,16 +72,21 @@ function Open-Conversation([string] $Id) {
     Load-History
     $null = Set-SessionSeen (Get-BridgeSessionKey $Id) $updated
     $saved = Read-ConversationPreferences "$stem.settings.json"
+    $state.Continuation = $saved.continuation
+    $state.Delegation = $saved.delegation
     $Draft.Text = [string] $saved.draft
     $state.Attachments = @($saved.draftAttachments | Where-Object { $_ -and $_.id })
     Refresh-Attachments
-    $ProjectMode.IsChecked = $false
+    $ProjectMode.IsChecked = [bool] $state.Delegation.projectMode
+    $IsolatedWorktrees.IsChecked = [bool] $saved.isolatedWorktrees
     $NativeTools.IsChecked = $false
     $PermissionProfile.SelectedValue = if ($saved.permissionProfile -in 'harness','default','read-only','review','workspace') {
         $saved.permissionProfile
     } else { 'harness' }
-    $FollowUp.IsChecked = $false
-    $ClaudeActive.IsChecked = $CodexActive.IsChecked = $true
+    $ReplyRounds.SelectedIndex = [Math]::Max(0, [Math]::Min(5, [int] $saved.replyRounds))
+    $DelegationEnabled.IsChecked = [bool] $saved.delegationEnabled
+    $ClaudeActive.IsChecked = $saved.claudeActive -ne $false
+    $CodexActive.IsChecked = $saved.codexActive -ne $false
     $GeminiActive.IsChecked = [bool] $saved.geminiActive
     $QwenActive.IsChecked = [bool] $saved.qwenActive
     $DeepSeekActive.IsChecked = [bool] $saved.deepseekActive
@@ -117,13 +131,14 @@ function Load-ConversationList([string] $Preferred = '') {
         elseif ($original.name) { $original.name }
         elseif ([IO.File]::Exists($state.ConversationBase + '.json')) { Get-BridgeText 'Conversa anterior' }
         else { Get-BridgeText 'Conversa principal' }
-    $null = $ConversationPicker.Items.Add($first)
+    if (!$original.deleted) { $null = $ConversationPicker.Items.Add($first) }
     $baseName = [IO.Path]::GetFileName($state.ConversationBase)
     $pattern = '^' + [regex]::Escape($baseName) + '\.([a-f0-9]{32})\.settings\.json$'
     foreach ($file in Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($state.ConversationBase)) -Filter "$baseName.*.settings.json" | Sort-Object CreationTime) {
         if ($file.Name -notmatch $pattern) { continue }
         $id = $Matches[1]
         $preferences = Read-ConversationPreferences $file.FullName
+        if ($preferences.deleted) { continue }
         $item = [Windows.Controls.ComboBoxItem]::new()
         $item.Tag = $id
         $item.Content = if ($preferences.name) { $preferences.name } else { (Get-BridgeText 'Conversa') }
@@ -131,8 +146,53 @@ function Load-ConversationList([string] $Preferred = '') {
         $null = $ConversationPicker.Items.Add($item)
     }
     if (!$selected) { $selected = 'original' }
-    $item = $ConversationPicker.Items | Where-Object Tag -eq $selected | Select-Object -First 1
-    $ConversationPicker.SelectedItem = if ($item) { $item } else { $first }
+    Select-ActiveBridgeRoom $selected
+}
+
+function Select-ActiveBridgeRoom([string] $Preferred = '') {
+    $rooms = @($ConversationPicker.Items | Where-Object { !$sidebar.archived.ContainsKey((Get-BridgeSessionKey $_.Tag)) })
+    $item = $rooms | Where-Object Tag -eq $Preferred | Select-Object -First 1
+    if (!$item -and $rooms.Count) { $item = $rooms[0] }
+    if ($item) { $ConversationPicker.SelectedItem = $item }
+    else { New-RoomSession -Name (Get-BridgeText 'Conversa principal') }
+}
+
+function Update-BridgeRoomSession($Action) {
+    $id = [string] $Action.Session
+    if ($id -ne 'original' -and $id -notmatch '^[a-f0-9]{32}$') { return }
+    $key = Get-BridgeSessionKey $id
+    if ($key -ne $Action.Key) { return }
+    $item = $ConversationPicker.Items | Where-Object Tag -eq $id | Select-Object -First 1
+    if (!$item) { return }
+    $lock = Open-RoomOperationLock
+    try {
+        if ($Action.Operation -eq 'delete') {
+            $stem = Get-ConversationStem $id
+            # Keep session IDs reserved so the Bridge's own harness turns stay out of native history.
+            foreach ($suffix in '.json','.json.extensions.json') { [IO.File]::Delete($stem + $suffix) }
+            Write-ConversationFile ($stem + '.settings.json') '{"deleted":true}'
+            if ($state.ConversationId -eq $id) { $state.ConversationId = $null }
+            $ConversationPicker.Items.Remove($item)
+            $sidebar.archived.Remove($key)
+            $sidebar.pinned.Remove($key)
+            $sidebar.seen.Remove($key)
+            Save-SessionSidebar
+        } else {
+            $previous = $sidebar.archived.ContainsKey($key)
+            if ($Action.Operation -eq 'archive') { $sidebar.archived[$key] = $true }
+            else { $sidebar.archived.Remove($key) }
+            try { Save-SessionSidebar -ThrowOnFailure }
+            catch {
+                if ($previous) { $sidebar.archived[$key] = $true }
+                else { $sidebar.archived.Remove($key) }
+                throw
+            }
+        }
+        if (!$state.ConversationId -or ($state.ConversationId -eq $id -and $Action.Operation -eq 'archive')) {
+            Select-ActiveBridgeRoom
+        }
+    } finally { $lock.Dispose() }
+    Sync-SessionTree
 }
 
 function Restore-ConversationModels {
@@ -175,7 +235,7 @@ if (!$state.ConversationParents) { $state.ConversationParents = @{} }
 
 # Sessions and sub-sessions: each conversation may carry a "parent" id in its settings file.
 # The hidden ConversationPicker stays the source of truth; the right sidebar tree mirrors it.
-function New-RoomSession([switch] $Sub, [string] $Name) {
+function New-RoomSession([switch] $Sub, [string] $Name, [hashtable] $InitialPreferences) {
     if (!$NewConversation.IsEnabled) { return }
     $parent = ''
     if ($Sub) {
@@ -197,11 +257,12 @@ function New-RoomSession([switch] $Sub, [string] $Name) {
         qwenModel = Get-ModelId $Qwen; qwenActive = [bool] $QwenActive.IsChecked
         deepseekModel = Get-ModelId $DeepSeek; deepseekActive = [bool] $DeepSeekActive.IsChecked; deepseekEffort = $DeepSeekEffort.SelectedValue
         claudeEffort = $ClaudeEffort.SelectedValue; codexEffort = $CodexEffort.SelectedValue }
+    foreach ($key in $InitialPreferences.Keys) { $preferences[$key] = $InitialPreferences[$key] }
     if ($parent) {
         $preferences.parent = $parent
         $state.ConversationParents[$item.Tag] = $parent
     }
-    Write-ConversationFile ((Get-ConversationStem $item.Tag) + '.settings.json') (ConvertTo-Json $preferences -Compress)
+    Write-ConversationFile ((Get-ConversationStem $item.Tag) + '.settings.json') (ConvertTo-Json $preferences -Depth 4 -Compress)
     $null = $ConversationPicker.Items.Add($item)
     $ConversationPicker.SelectedItem = $item
 }
@@ -214,32 +275,42 @@ function Sync-SessionTree {
         if (!$state.BridgeSessionFolder) {
             $SessionTree.Items.Remove($AgentFolder)
             $state.BridgeSessionFolder = New-SessionNode (Get-BridgeText 'Salas do Bridge')
+            [void] (Add-SessionHeaderPlus $state.BridgeSessionFolder (Get-BridgeText 'Salas do Bridge') 'bridge' {
+                $_.Handled = $true
+                New-RoomSession
+            })
             [void] $SessionTree.Items.Add($state.BridgeSessionFolder)
             Add-NativeSessionFolders
             [void] $SessionTree.Items.Add($AgentFolder)
         }
         $group = $state.BridgeSessionFolder
         $searching = [bool] $SessionSearch.Text.Trim()
-        $rootIds = @{}
+        $activeIds = @{}
         foreach ($entry in $ConversationPicker.Items) {
-            if (!$state.ConversationParents[[string] $entry.Tag]) { $rootIds[[string] $entry.Tag] = $true }
+            if (!$sidebar.archived.ContainsKey((Get-BridgeSessionKey $entry.Tag))) {
+                $activeIds[[string] $entry.Tag] = $true
+            }
         }
         $rows = @(foreach ($entry in $ConversationPicker.Items) {
             $id = [string] $entry.Tag
             $parent = [string] $state.ConversationParents[$id]
-            if (!$rootIds.ContainsKey($parent)) { $parent = '' }
+            if (!$activeIds.ContainsKey($parent) -or $parent -eq $id) { $parent = '' }
             $key = Get-BridgeSessionKey $id
             [pscustomobject] @{ Id = $id; Parent = $parent; Title = [string] $entry.Content; Key = $key
-                Pinned = $sidebar.pinned.ContainsKey($key)
+                Pinned = $sidebar.pinned.ContainsKey($key); Archived = $sidebar.archived.ContainsKey($key)
                 Matches = Test-SessionSearch $entry.Content $state.Workspace
                 Unread = Test-SessionUnread $key (Get-BridgeSessionUpdated $id) }
         })
         $visible = @{}
         $pinnedFamilies = @{}
-        foreach ($row in $rows) {
+        foreach ($row in $rows | Where-Object { !$_.Archived }) {
             if (!$searching -or $row.Matches) {
                 $visible[$row.Id] = $true
-                if ($row.Parent) { $visible[$row.Parent] = $true }
+                $parent = $row.Parent
+                while ($parent -and !$visible.ContainsKey($parent)) {
+                    $visible[$parent] = $true
+                    $parent = $state.ConversationParents[$parent]
+                }
             }
             if ($row.Pinned) {
                 $family = if ($row.Parent) { $row.Parent } else { $row.Id }
@@ -249,11 +320,12 @@ function Sync-SessionTree {
         $signature = ConvertTo-Json -InputObject @($searching, $state.Workspace, $rows) -Depth 4 -Compress
         if ($signature -cne $state.SessionTreeSignature) {
             $state.SessionTreeSignature = $signature
+            $archiveExpanded = $state.BridgeArchiveFolder -and $state.BridgeArchiveFolder.IsExpanded
             $expanded = @{}
             foreach ($node in $state.SessionNodes.Values) { $expanded[$node.Tag] = $node.IsExpanded }
             $state.SessionNodes = @{}
             $group.Items.Clear()
-            $ordered = @($rows | Where-Object { $visible.ContainsKey($_.Id) })
+            $ordered = @($rows | Where-Object { !$_.Archived -and $visible.ContainsKey($_.Id) })
             foreach ($row in $ordered) {
                 $promoted = if ($row.Parent) { $row.Pinned } else { $pinnedFamilies.ContainsKey($row.Id) }
                 $row | Add-Member -NotePropertyName Promoted -NotePropertyValue $promoted
@@ -264,14 +336,29 @@ function Sync-SessionTree {
             }
             foreach ($row in $ordered) {
                 $node = $state.SessionNodes[$row.Id]
-                $owner = if ($row.Parent) { $state.SessionNodes[$row.Parent] } else { $group }
+                $owner = if ($row.Parent -and $state.SessionNodes[$row.Parent]) { $state.SessionNodes[$row.Parent] } else { $group }
                 [void] $owner.Items.Add($node)
                 $node.IsExpanded = $searching -or $expanded[$row.Id]
             }
-            if (!$ordered.Count -and $searching) { [void] $group.Items.Add((New-SessionNode (Get-BridgeText 'Nenhum resultado'))) }
+            $archived = @($rows | Where-Object { $_.Archived -and (!$searching -or $_.Matches) })
+            $state.BridgeArchiveFolder = $null
+            if ($archived.Count) {
+                $archive = New-SessionNode (Get-BridgeText 'Arquivadas')
+                foreach ($row in $archived) {
+                    [void] $archive.Items.Add((New-SessionNode $row.Title $row.Id $state.Workspace $row.Key $row.Unread $true))
+                }
+                [void] $group.Items.Add($archive)
+                $archive.IsExpanded = $searching -or $archiveExpanded
+                $state.BridgeArchiveFolder = $archive
+            }
+            if (!$ordered.Count -and !$archived.Count -and $searching) { [void] $group.Items.Add((New-SessionNode (Get-BridgeText 'Nenhum resultado'))) }
             $group.IsExpanded = $true
         }
-        if (!$state.NativeHistory -and $state.ConversationId -and $state.SessionNodes.ContainsKey([string] $state.ConversationId)) {
+        if ($state.AgentView) {
+            $agentEntry = $bridgeAgents[$state.AgentView]
+            $current = if ($state.AgentSession) { $agentEntry.Sessions[$state.AgentSession].Node } else { $agentEntry.OpenNode }
+            if ($current -and !$current.IsSelected) { $current.IsSelected = $true }
+        } elseif (!$state.NativeHistory -and $state.ConversationId -and $state.SessionNodes.ContainsKey([string] $state.ConversationId)) {
             $current = $state.SessionNodes[[string] $state.ConversationId]
             if ($current.Parent -is [Windows.Controls.TreeViewItem]) { $current.Parent.IsExpanded = $true }
             if (!$current.IsSelected) { $current.IsSelected = $true }
@@ -287,19 +374,24 @@ function Set-ConcordSessionsVisible([bool] $Show) {
 
 $NewConversation.Add_Click({ New-RoomSession })
 if ($SessionTree) {
-    $NewSession.Add_Click({ New-RoomSession })
-    $NewSubSession.Add_Click({ New-RoomSession -Sub })
+    $NewSubSession.Add_Click({ if (!$state.AgentView -and !$state.NativeHistory) { New-RoomSession -Sub } })
     $ConversationPicker.Add_SelectionChanged({ Sync-SessionTree })
     $SessionSearch.Add_TextChanged({
         Sync-SessionTree
         foreach ($agent in 'codex','claude') {
             Show-NativeFolder $agent
+            Show-NativeFolder "archive:$agent"
             if ($SessionSearch.Text.Trim() -and $nativeFolderNodes[$agent]) { $nativeFolderNodes[$agent].IsExpanded = $true }
         }
     })
     $SessionTree.Add_SelectedItemChanged({
         if ($state.SyncingTree -or !$SessionTree.SelectedItem) { return }
         $tag = $SessionTree.SelectedItem.Tag
+        if ($tag.BridgeAgent) {
+            if ($bridgeAgents[$tag.BridgeAgent].OpenButton.IsEnabled) { Open-BridgeAgent $tag.BridgeAgent $tag.Session }
+            else { Sync-SessionTree }
+            return
+        }
         if ($tag -in 'codex','claude') {
             $SessionTree.SelectedItem.IsExpanded = $true
             Start-NativeHistoryRead $tag
@@ -317,7 +409,10 @@ if ($SessionTree) {
         $item = $ConversationPicker.Items | Where-Object { [string] $_.Tag -eq $id } | Select-Object -First 1
         if ($item) { $ConversationPicker.SelectedItem = $item; $Sections.SelectedItem = $RoomTab }
     })
-    $syncSidebarEnabled = { $SessionTree.IsEnabled = $NewSession.IsEnabled = $NewSubSession.IsEnabled = $ConversationPicker.IsEnabled }
+    $syncSidebarEnabled = {
+        $SessionTree.IsEnabled = $ConversationPicker.IsEnabled
+        $NewSubSession.IsEnabled = $ConversationPicker.IsEnabled -and !$state.AgentView -and !$state.NativeHistory -and $Sections.SelectedItem -eq $RoomTab
+    }
     $ConversationPicker.Add_IsEnabledChanged($syncSidebarEnabled)
     & $syncSidebarEnabled
     # Keep the conversation readable in the minimum 750 px window.
